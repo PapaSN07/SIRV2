@@ -278,6 +278,11 @@ Quand Claude rencontre une erreur en travaillant sur ce projet :
 **Erreurs** : dans la table `Postes` de SIR v1, 6 626 postes portent le texte « AIR SENEGAL 30 KV » avec `idfeeder = 0` (valeur par défaut jamais corrigée) ; 1 630 ont `idfeeder = 30` (SAUVEGARDE) alors que leur texte nomme le vrai départ. La reprise privilégiait `idfeeder` et recopiait les valeurs par défaut. Conséquence : liste « postes du feeder » fausse à la saisie.
 **Règles** : feeder d'un poste repris = texte d'abord, `idfeeder` ensuite, jamais un feeder par défaut (`FkResolver.resolve_feeder_id_poste`) ; une synchronisation SIR v1 ne remplace pas un feeder corrigé par « aucun » ; correction des données : `scripts/migration/corriger_feeders_postes.py` (texte SIR v1, interruptions, SIG ; sûr / probable / à arbitrer ; rapport avec ancien feeder, `--restaurer`) ; toute reprise est contrôlée sur la concentration anormale des valeurs, pas seulement sur les totaux.
 
+### 30/11/2026 — Contrôle de reprise faux : dates en texte lues jour / mois inversés
+**Contexte** : reprise SIR v1 de novembre (`delta_periode.py`) ; un contrôle ponctuel comptait 35 interruptions en octobre au lieu de 3 538 (fausse alerte, arrêt inutile de la reprise).
+**Erreurs** : le contrôle comparait `date_apparition >= '2026-10-01'` (chaîne) ; la session SQL Server en français lit cette chaîne en année-jour-mois (10 janvier). En plus, la lecture de la table `Interruptions` de srv-hfsql est restée sans réponse plus de deux heures le matin (même requête : 3 minutes l'après-midi).
+**Règles** : dans toute requête, passer les dates en paramètres `datetime` / `date` Python, jamais une chaîne littérale ; avant de conclure à une perte de données, recouper avec une deuxième source (table de correspondance `id_maps`, journal) ; extraction HFSQL sans ligne « N lignes lues » au bout de 10 minutes = serveur HFSQL bloqué, relancer (la reprise est relançable, rien n'est écrit avant la fin de l'extraction).
+
 ---
 
 *Dernière mise à jour : Juin 2026*
