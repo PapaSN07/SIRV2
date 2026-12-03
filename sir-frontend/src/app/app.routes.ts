@@ -61,9 +61,10 @@ export const routes: Routes = [
         path: 'interruptions/distribution/nouveau',
         canActivate: [roleGuard],
         data: { roles: DISTRIBUTION_WRITE_ROLES, permission: 'interruptions_distribution:create' },
+        // Saisie rapide en une seule fenêtre (demande SENELEC du 03/12/2026)
         loadComponent: () =>
-          import('./features/interruptions-distribution/interruption-form/interruption-form.component').then(
-            (m) => m.InterruptionFormComponent,
+          import('./features/interruptions-distribution/saisie-rapide/saisie-rapide.component').then(
+            (m) => m.SaisieRapideComponent,
           ),
       },
       {

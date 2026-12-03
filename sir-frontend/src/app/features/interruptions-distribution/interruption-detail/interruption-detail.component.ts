@@ -127,14 +127,68 @@ export class InterruptionDetailComponent implements OnInit {
         }`,
         bloquant: true,
       },
-      {
-        ok: etapes.length > 0 && etapesFaites === etapes.length,
-        label: `${etapesFaites}/${etapes.length} étapes terrain renseignées`,
-        bloquant: false,
-      },
+      this.classificationCheck(it),
+      ...(it && this.workflowVisible(it)
+        ? [
+            {
+              ok: etapes.length > 0 && etapesFaites === etapes.length,
+              label: `${etapesFaites}/${etapes.length} étapes terrain renseignées`,
+              bloquant: false,
+            },
+          ]
+        : []),
       this.endPrevue(it?.puissance_coupee_mw ?? null, minutes),
     ];
   });
+
+  /** Saisie rapide : cause, siège et signalisation peuvent attendre la clôture, pas au-delà. */
+  private classificationCheck(it: InterruptionDistributionDetail | null): { ok: boolean; label: string; bloquant: boolean } {
+    const manquants = it
+      ? [
+          ['nature', it.nature_id],
+          ['cause', it.cause_id],
+          ['siège', it.siege_id],
+          ['signalisation', it.signalisation_id],
+        ]
+          .filter(([, v]) => v === null || v === undefined)
+          .map(([l]) => l as string)
+      : [];
+    return manquants.length
+      ? { ok: false, label: `À compléter (Modifier) : ${manquants.join(', ')}`, bloquant: true }
+      : { ok: true, label: 'Classification complète', bloquant: true };
+  }
+
+  /** Le workflow opérationnel ne concerne que les défauts permanents (demande du 03/12/2026). */
+  workflowVisible(it: InterruptionDistributionDetail): boolean {
+    return (it.nature_code ?? '').toUpperCase() === 'PERMANENT';
+  }
+
+  /** « Suivi incident » : saisisseurs et validateurs, jusqu'à la validation. */
+  peutSuiviIncident(it: InterruptionDistributionDetail): boolean {
+    return (
+      (it.statut === 'en_cours' || it.statut === 'cloture') &&
+      this.auth.hasRole('BCC', 'BRC', 'ADMIN_SCR', 'SUPERVISEUR', 'ADMIN_SAQS', 'SUPERADMIN')
+    );
+  }
+
+  readonly suiviEnvoi = signal(false);
+
+  basculerSuiviIncident(it: InterruptionDistributionDetail, event: Event): void {
+    const valeur = (event.target as HTMLInputElement).checked;
+    this.suiviEnvoi.set(true);
+    this.actionError.set(null);
+    this.service.definirSuiviIncident(it.id, valeur).subscribe({
+      next: () => {
+        this.suiviEnvoi.set(false);
+        this.reloadDetailQuiet(it.id);
+      },
+      error: (err: Error) => {
+        (event.target as HTMLInputElement).checked = !valeur;
+        this.suiviEnvoi.set(false);
+        this.actionError.set(err.message);
+      },
+    });
+  }
 
   /** END = puissance coupée × durée, calculée par le serveur dès la clôture. */
   private endPrevue(puissance: number | null, minutes: number | null): { ok: boolean; label: string; bloquant: boolean } {
@@ -233,8 +287,9 @@ export class InterruptionDetailComponent implements OnInit {
   /** L'étape « Remise » du workflow pré-remplit la date de clôture (une seule date). */
   private prefillRemise(workflow: InterruptionWorkflow): void {
     const remise = workflow.etapes.find((e) => e.code === 'remise')?.date_fin;
-    if (remise && !this.clotureForm.controls.date_remise.value) {
-      this.clotureForm.controls.date_remise.setValue(this.toDatetimeLocal(remise));
+    if (!this.clotureForm.controls.date_remise.value) {
+      // Date du jour et heure précise par défaut (demande du 03/12/2026)
+      this.clotureForm.controls.date_remise.setValue(this.toDatetimeLocal(remise ?? new Date().toISOString()));
     }
   }
 

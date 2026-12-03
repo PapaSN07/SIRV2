@@ -377,11 +377,18 @@ export class InterruptionWorkflowPanelComponent {
     });
   }
 
+  /** Date du jour et heure précise par défaut (demande SENELEC du 03/12/2026). */
+  maintenantSiVide(champ: 'date_debut' | 'date_fin'): void {
+    const control = this.etapeForm.controls[champ];
+    if (!control.value) control.setValue(toDatetimeLocal(new Date().toISOString()));
+  }
+
   private patchForm(etape: WorkflowEtape): void {
     const amont = etape.noeud_amont_libelle ?? '';
     this.selectedAmont.set(amont);
     this.etapeForm.reset({
-      date_debut: toDatetimeLocal(etape.date_debut),
+      // Étape pas encore commencée : début à l'instant présent
+      date_debut: toDatetimeLocal(etape.date_debut ?? new Date().toISOString()),
       date_fin: toDatetimeLocal(etape.date_fin),
       observation: etape.observation ?? '',
       responsable_matricule: etape.responsable_matricule,

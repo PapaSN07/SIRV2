@@ -68,9 +68,24 @@
       </div>
       <div class="incident-summary__item incident-summary__item--wide">
         <dt>Cause</dt>
-        <dd>{{ it.cause_libelle || '—' }} <span>· {{ it.nature_libelle || '—' }}</span></dd>
+        <dd>{{ it.cause_libelle || 'À compléter' }} <span>· {{ it.nature_libelle || '—' }}</span></dd>
       </div>
     </dl>
+
+    <!-- Suivi incident : coché à la saisie ou par le validateur, jusqu'à la validation -->
+    <label class="suivi-incident" [class.suivi-incident--actif]="it.suivi_incident" [class.suivi-incident--fige]="!peutSuiviIncident(it)">
+      <input
+        type="checkbox"
+        [checked]="it.suivi_incident"
+        [disabled]="!peutSuiviIncident(it) || suiviEnvoi()"
+        (change)="basculerSuiviIncident(it, $event)"
+      />
+      <span class="material-symbols-outlined" aria-hidden="true">notification_important</span>
+      <span>
+        <strong>Suivi incident</strong>
+        <small>{{ peutSuiviIncident(it) ? 'Cocher alerte les destinataires du service (SMS / e-mail).' : (it.suivi_incident ? 'Interruption suivie comme incident.' : 'Non suivie comme incident.') }}</small>
+      </span>
+    </label>
 
     @if (dernierRenvoi(); as renvoi) {
       <div class="renvoi-banner" role="status">
@@ -418,6 +433,8 @@
       </aside>
     </div>
 
+    <!-- Workflow opérationnel : défauts permanents seulement (demande SENELEC du 03/12/2026) -->
+    @if (workflowVisible(it)) {
     <div class="detail-workflow">
       <sir-interruption-workflow-panel
         [workflow]="workflow()"
@@ -429,6 +446,7 @@
         (saved)="onWorkflowSaved()"
       />
     </div>
+    }
 
     @if (actionError()) {
       <p class="detail-page__error" role="alert">{{ actionError() }}</p>

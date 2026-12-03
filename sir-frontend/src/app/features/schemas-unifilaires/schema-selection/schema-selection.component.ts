@@ -1,6 +1,6 @@
 import { Component, ViewChild, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
-import { InterruptionDistributionDetail } from '../../../shared/models/interruption.models';
+import { InterruptionDistributionDetail, PosteSaisi } from '../../../shared/models/interruption.models';
 import { PosteSchema, PostesEntre, SchemaUnifilaire } from '../../../shared/models/schema-unifilaire.models';
 import { InterruptionDistributionService } from '../../interruptions-distribution/services/interruption-distribution.service';
 import { SchemaUnifilaireService } from '../schema-unifilaire.service';
@@ -30,10 +30,19 @@ export class SchemaSelectionComponent {
   private readonly schemas = inject(SchemaUnifilaireService);
   private readonly interruptions = inject(InterruptionDistributionService);
 
-  readonly interruption = input.required<InterruptionDistributionDetail>();
+  /** Fiche d'une interruption existante : les postes choisis y sont ajoutés directement. */
+  readonly interruption = input<InterruptionDistributionDetail | null>(null);
+  /** Saisie rapide (pas encore d'interruption) : région du schéma proposé et postes déjà retenus. */
+  readonly regionId = input<number | null>(null);
+  readonly dejaChoisis = input<readonly number[]>([]);
+  /** Poste SIRV2 « jusqu'au poste impacté » : le schéma s'ouvre centré sur lui. */
+  readonly posteCible = input<number | null>(null);
+  readonly titre = input<string | null>(null);
   readonly fermer = output<void>();
   /** Postes ajoutés : la fiche se recharge. */
   readonly ajoutes = output<number>();
+  /** Saisie rapide : postes choisis, rendus au formulaire (rien n'est enregistré ici). */
+  readonly choisis = output<PosteSaisi[]>();
 
   @ViewChild(SchemaViewerComponent) private viewer?: SchemaViewerComponent;
 
@@ -55,7 +64,10 @@ export class SchemaSelectionComponent {
 
   /** Postes SIRV2 déjà impactés : cochés et grisés. */
   private readonly dejaImpactes = computed(
-    () => new Set(this.interruption().postes_impactes.map((p) => p.poste_id)),
+    () => {
+      const it = this.interruption();
+      return new Set(it ? it.postes_impactes.map((p) => p.poste_id) : this.dejaChoisis());
+    },
   );
 
   readonly propositions = computed((): Proposition[] => {
@@ -112,7 +124,7 @@ export class SchemaSelectionComponent {
     this.schemas.lister().subscribe({
       next: (liste) => {
         this.liste.set(liste);
-        const region = this.interruption().region_id;
+        const region = this.interruption()?.region_id ?? this.regionId();
         const choisi = liste.find((s) => s.region_id !== null && s.region_id === region) ?? liste[0] ?? null;
         if (choisi) this.choisirSchema(choisi);
         else this.chargement.set(false);
@@ -150,6 +162,9 @@ export class SchemaSelectionComponent {
       next: (postes) => {
         this.postes.set(postes);
         this.chargement.set(false);
+        const cible = this.posteCible();
+        const poste = cible !== null ? postes.find((p) => p.poste_id === cible) : undefined;
+        if (poste) setTimeout(() => this.viewer?.centrerSur(poste));
       },
       error: (err: Error) => {
         this.erreur.set(err.message);
@@ -245,8 +260,26 @@ export class SchemaSelectionComponent {
   ajouter(): void {
     const ids = this.aAjouter();
     if (ids.length === 0 || this.envoi()) return;
+    const it = this.interruption();
+    if (!it) {
+      // Saisie rapide : postes rendus au formulaire, enregistrés avec l'interruption
+      const parId = new Map<number, PosteSchema>();
+      for (const p of this.propositions()) {
+        if (p.poste.poste_id !== null && ids.includes(p.poste.poste_id)) parId.set(p.poste.poste_id, p.poste);
+      }
+      this.choisis.emit(
+        [...parId.values()].map((p) => ({
+          id: p.poste_id!,
+          code: p.poste_code,
+          libelle: p.poste_libelle ?? p.libelle ?? `Poste ${p.poste_id}`,
+          nombre_clients: null,
+          feeder_libelle: null,
+        })),
+      );
+      return;
+    }
     this.envoi.set(true);
-    this.interruptions.addPostesLot(this.interruption().id, ids).subscribe({
+    this.interruptions.addPostesLot(it.id, ids).subscribe({
       next: (res) => {
         this.envoi.set(false);
         this.ajoutes.emit(res.added_count);

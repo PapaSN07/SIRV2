@@ -112,6 +112,7 @@
                     class="field__input"
                     type="datetime-local"
                     formControlName="date_debut"
+                    (focus)="maintenantSiVide('date_debut')"
                     [min]="minDebut()"
                     [max]="maxDate()"
                   />
@@ -122,6 +123,7 @@
                     class="field__input"
                     type="datetime-local"
                     formControlName="date_fin"
+                    (focus)="maintenantSiVide('date_fin')"
                     [min]="minFin()"
                     [max]="maxDate()"
                     [class.field__input--error]="erreurDates()"

@@ -1,0 +1,468 @@
+@use '../../../../styles/sir-tokens' as *;
+
+.saisie {
+  max-width: 1180px;
+  margin: 0 auto;
+
+  &__grille {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'reseau  reseau'
+      'postes  nature'
+      'complements complements'
+      'actions actions';
+    gap: 1rem;
+    align-items: start;
+
+    @media (max-width: 900px) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'reseau' 'postes' 'nature' 'complements' 'actions';
+    }
+  }
+
+  &__pleine {
+    grid-column: 1 / -1;
+  }
+}
+
+.carte {
+  padding: 1.1rem 1.25rem 1.25rem;
+  border: 1px solid $outline-variant;
+  border-radius: $radius-md;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+
+  &--reseau {
+    grid-area: reseau;
+  }
+
+  &--postes {
+    grid-area: postes;
+  }
+
+  &--nature {
+    grid-area: nature;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  &--complements {
+    grid-area: complements;
+
+    summary {
+      margin-bottom: 0;
+      cursor: pointer;
+      list-style: none;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+
+      .material-symbols-outlined {
+        transition: transform 0.15s ease;
+      }
+    }
+
+    &[open] summary {
+      margin-bottom: 1rem;
+
+      .material-symbols-outlined {
+        transform: rotate(180deg);
+      }
+    }
+
+    > .champ {
+      margin-top: 0.9rem;
+    }
+  }
+
+  &__titre {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.9rem;
+    font-family: $font-display;
+    font-size: 15px;
+    font-weight: 600;
+    color: $on-surface;
+
+    small {
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 400;
+      color: $on-surface-variant;
+    }
+  }
+
+  &__num {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: $primary;
+    color: #fff;
+    font-size: 12px;
+  }
+}
+
+.champs {
+  display: grid;
+  gap: 0.75rem;
+
+  &--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  &--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 640px) {
+    &--3,
+    &--2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+.champ {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+
+  &__label {
+    font-size: 12px;
+    font-weight: 600;
+    color: $on-surface-variant;
+  }
+
+  &__saisie {
+    width: 100%;
+    min-height: 40px;
+    padding: 0.5rem 0.7rem;
+    border: 1px solid $outline-variant;
+    border-radius: $radius-sm;
+    background: #fff;
+    color: $on-surface;
+    font: inherit;
+    font-size: 14px;
+
+    &:focus {
+      outline: none;
+      border-color: $primary;
+      box-shadow: $shadow-focus;
+    }
+
+    &:disabled {
+      background: $surface-container-low;
+      color: $on-surface-variant;
+    }
+  }
+}
+
+textarea.champ__saisie {
+  resize: vertical;
+}
+
+.aide {
+  margin: 0.6rem 0 0;
+  font-size: 13px;
+  color: $on-surface-variant;
+
+  &--info {
+    padding: 0.5rem 0.7rem;
+    border-radius: $radius-sm;
+    background: rgba($primary, 0.07);
+    color: $primary;
+  }
+}
+
+.carte--nature .aide {
+  margin: 0;
+}
+
+.confirmation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: $radius-sm;
+  background: $warning-bg;
+  font-size: 13px;
+}
+
+.compteur {
+  margin-left: auto;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: $surface-container;
+  color: $on-surface-variant;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+
+  &:focus {
+    outline: 2px solid $primary;
+  }
+}
+
+.troncons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+}
+
+.troncon {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.4rem;
+
+  &__champ {
+    position: relative;
+    flex: 1 1 auto;
+  }
+}
+
+.recherche {
+  position: relative;
+  display: block;
+
+  .champ__saisie {
+    padding-right: 2.6rem;
+  }
+
+  &__schema {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    transform: translateY(-50%);
+    color: $primary;
+  }
+}
+
+.resultats {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  max-height: 260px;
+  margin: 4px 0 0;
+  padding: 0.25rem 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid $outline-variant;
+  border-radius: $radius-sm;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(38, 32, 81, 0.16);
+
+  &__item {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 0.45rem 0.75rem;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+
+    small {
+      color: $on-surface-variant;
+    }
+
+    &:hover,
+    &:focus-visible {
+      background: $surface-container-low;
+      outline: none;
+    }
+  }
+}
+
+.liste {
+  margin-top: 1rem;
+  border: 1px solid $border-soft;
+  border-radius: $radius-sm;
+
+  &__entete {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.6rem 0.5rem 0.8rem;
+    border-bottom: 1px solid $border-soft;
+    background: $surface-container-low;
+    font-size: 13px;
+    font-weight: 600;
+    color: $on-surface;
+  }
+
+  &__filtre {
+    width: 180px;
+    min-height: 32px;
+    padding: 0.3rem 0.6rem;
+    font-size: 13px;
+  }
+
+  &__vide {
+    margin: 0;
+    padding: 1.25rem;
+    color: $on-surface-variant;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  &__postes {
+    max-height: 320px;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+
+    li {
+      border-bottom: 1px solid $border-soft;
+
+      &:last-child {
+        border-bottom: none;
+      }
+
+      &.coche {
+        background: rgba($primary, 0.05);
+      }
+    }
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.45rem 0.8rem;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    input {
+      accent-color: $primary;
+      width: 16px;
+      height: 16px;
+    }
+
+    small {
+      color: $on-surface-variant;
+      white-space: nowrap;
+    }
+  }
+
+  &__libelle {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: $on-surface;
+  }
+
+  &__clients {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.maintenant {
+  align-self: flex-start;
+}
+
+.suivi {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid rgba($accent, 0.35);
+  border-radius: $radius-sm;
+  background: rgba($accent, 0.05);
+  cursor: pointer;
+
+  input {
+    margin-top: 2px;
+    accent-color: $accent;
+    width: 18px;
+    height: 18px;
+  }
+
+  span {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 14px;
+  }
+
+  small {
+    color: $on-surface-variant;
+    font-size: 12px;
+  }
+}
+
+.cases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  font-size: 13px;
+
+  input {
+    accent-color: $primary;
+  }
+}
+
+.bandeau {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: $radius-sm;
+  font-size: 13px;
+
+  &--erreur {
+    background: $danger-bg;
+    color: #b42328;
+  }
+
+  &--brouillon {
+    background: rgba($primary, 0.07);
+    color: $primary;
+  }
+
+  .material-symbols-outlined {
+    font-size: 18px;
+  }
+}
+
+.actions {
+  grid-area: actions;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid $outline-variant;
+  border-radius: $radius-md;
+  background: rgba(#fff, 0.97);
+  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.06);
+}

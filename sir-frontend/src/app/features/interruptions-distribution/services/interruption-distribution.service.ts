@@ -6,6 +6,8 @@ import { ApiResponse, PaginatedResponse } from '../../../shared/models/api.model
 import { PosteOuvertCarte } from '../../../shared/models/indicateurs.models';
 import { Poste } from '../../../shared/models/reseau.models';
 import {
+  BrouillonInterruption,
+  BrouillonInterruptionRequest,
   InterruptionClotureRequest,
   InterruptionDistribution,
   InterruptionDistributionCreate,
@@ -52,6 +54,7 @@ export class InterruptionDistributionService {
     if (params.statut) httpParams = httpParams.set('statut', params.statut);
     if (params.date_debut) httpParams = httpParams.set('date_debut', params.date_debut);
     if (params.date_fin) httpParams = httpParams.set('date_fin', params.date_fin);
+    if (params.suivi_incident) httpParams = httpParams.set('suivi_incident', true);
 
     return this.http
       .get<ApiResponse<PaginatedResponse<InterruptionDistribution>>>(this.apiUrl, {
@@ -70,6 +73,7 @@ export class InterruptionDistributionService {
     if (params.statut) httpParams = httpParams.set('statut', params.statut);
     if (params.date_debut) httpParams = httpParams.set('date_debut', params.date_debut);
     if (params.date_fin) httpParams = httpParams.set('date_fin', params.date_fin);
+    if (params.suivi_incident) httpParams = httpParams.set('suivi_incident', true);
 
     return this.http
       .get<ApiResponse<InterruptionDistributionStats>>(`${this.apiUrl}/stats`, {
@@ -100,6 +104,40 @@ export class InterruptionDistributionService {
     return this.http
       .patch<ApiResponse<InterruptionDistribution>>(`${this.apiUrl}/${id}/cloturer`, body)
       .pipe(map((res) => this.unwrap(res)));
+  }
+
+  /** Coche / décoche « Suivi incident » (jusqu'à la validation). */
+  definirSuiviIncident(id: number, suiviIncident: boolean): Observable<InterruptionDistribution> {
+    return this.http
+      .patch<ApiResponse<InterruptionDistribution>>(`${this.apiUrl}/${id}/suivi-incident`, {
+        suivi_incident: suiviIncident,
+      })
+      .pipe(map((res) => this.unwrap(res)));
+  }
+
+  // --- Brouillons de saisie (journée en cours) ---------------------------------------
+
+  listerBrouillons(): Observable<BrouillonInterruption[]> {
+    return this.http
+      .get<ApiResponse<BrouillonInterruption[]>>(`${this.apiUrl}/brouillons`)
+      .pipe(map((res) => this.unwrap(res)));
+  }
+
+  obtenirBrouillon(id: number): Observable<BrouillonInterruption> {
+    return this.http
+      .get<ApiResponse<BrouillonInterruption>>(`${this.apiUrl}/brouillons/${id}`)
+      .pipe(map((res) => this.unwrap(res)));
+  }
+
+  enregistrerBrouillon(body: BrouillonInterruptionRequest, id: number | null): Observable<BrouillonInterruption> {
+    const requete = id
+      ? this.http.put<ApiResponse<BrouillonInterruption>>(`${this.apiUrl}/brouillons/${id}`, body)
+      : this.http.post<ApiResponse<BrouillonInterruption>>(`${this.apiUrl}/brouillons`, body);
+    return requete.pipe(map((res) => this.unwrap(res)));
+  }
+
+  supprimerBrouillon(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/brouillons/${id}`);
   }
 
   valider(id: number): Observable<InterruptionDistribution> {
@@ -135,6 +173,7 @@ export class InterruptionDistributionService {
     if (params.statut) httpParams = httpParams.set('statut', params.statut);
     if (params.date_debut) httpParams = httpParams.set('date_debut', params.date_debut);
     if (params.date_fin) httpParams = httpParams.set('date_fin', params.date_fin);
+    if (params.suivi_incident) httpParams = httpParams.set('suivi_incident', true);
     return this.http
       .get(`${this.apiUrl}/export`, { params: httpParams, responseType: 'blob', observe: 'response' })
       .pipe(

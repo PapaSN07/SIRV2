@@ -8,6 +8,7 @@ import { forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { Service, Region } from '../../../shared/models/geo.models';
 import {
+  BrouillonInterruption,
   InterruptionDistribution,
   InterruptionDistributionStats,
   OuvertureInterruption,
@@ -30,7 +31,8 @@ type FilterChipKey =
   | 'nature'
   | 'ouverture'
   | 'dateDebut'
-  | 'dateFin';
+  | 'dateFin'
+  | 'suivi';
 
 interface FilterChip {
   key: FilterChipKey;
@@ -125,6 +127,12 @@ export class InterruptionListComponent implements OnInit {
   readonly feederId = signal<number | null>(null);
   readonly natureId = signal<number | null>(null);
   readonly ouverture = signal<OuvertureInterruption | null>(null);
+  /** Interruptions en suivi incident seulement. */
+  readonly suiviIncident = signal(false);
+  /** Onglets : interruptions saisies / brouillons du jour (demande SENELEC du 03/12/2026). */
+  readonly onglet = signal<'interruptions' | 'brouillons'>('interruptions');
+  readonly brouillons = signal<BrouillonInterruption[]>([]);
+  readonly brouillonsChargement = signal(false);
   readonly dateDebut = signal('');
   readonly dateFin = signal('');
   readonly regions = signal<Region[]>([]);
@@ -148,6 +156,7 @@ export class InterruptionListComponent implements OnInit {
       this.feederId() !== null ||
       this.natureId() !== null ||
       this.ouverture() !== null ||
+      this.suiviIncident() ||
       !!this.dateDebut() ||
       !!this.dateFin(),
   );
@@ -170,6 +179,7 @@ export class InterruptionListComponent implements OnInit {
       const label = this.ouverture() === 'ouvert' ? 'Ouvertes' : 'Fermées';
       chips.push({ key: 'ouverture', label: `Ouverture : ${label}` });
     }
+    if (this.suiviIncident()) chips.push({ key: 'suivi', label: 'Suivi incident' });
     if (this.dateDebut()) chips.push({ key: 'dateDebut', label: `Début : ${this.dateDebut()}` });
     if (this.dateFin()) chips.push({ key: 'dateFin', label: `Fin : ${this.dateFin()}` });
     return chips;
@@ -177,6 +187,7 @@ export class InterruptionListComponent implements OnInit {
 
   ngOnInit(): void {
     this.readQueryParams();
+    if (this.canCreate()) this.chargerBrouillons();
     this.referentiel.list('natures', { page_size: 100 }).subscribe({
       next: (res) => this.natures.set(res.items),
       error: () => {},
@@ -228,6 +239,40 @@ export class InterruptionListComponent implements OnInit {
     this.applyFilters();
   }
 
+  onSuiviIncidentChange(event: Event): void {
+    this.suiviIncident.set((event.target as HTMLInputElement).checked);
+    this.applyFilters();
+  }
+
+  choisirOnglet(onglet: 'interruptions' | 'brouillons'): void {
+    this.onglet.set(onglet);
+    if (onglet === 'brouillons') this.chargerBrouillons();
+    this.writeQueryParams();
+  }
+
+  chargerBrouillons(): void {
+    this.brouillonsChargement.set(true);
+    this.service.listerBrouillons().subscribe({
+      next: (items) => {
+        this.brouillons.set(items);
+        this.brouillonsChargement.set(false);
+      },
+      error: (err: Error) => {
+        this.brouillons.set([]);
+        this.brouillonsChargement.set(false);
+        if (this.onglet() === 'brouillons') this.error.set(err.message);
+      },
+    });
+  }
+
+  supprimerBrouillon(b: BrouillonInterruption): void {
+    if (!window.confirm(`Supprimer le brouillon${b.feeder_libelle ? ' du feeder ' + b.feeder_libelle : ''} ?`)) return;
+    this.service.supprimerBrouillon(b.id).subscribe({
+      next: () => this.brouillons.set(this.brouillons().filter((x) => x.id !== b.id)),
+      error: (err: Error) => this.error.set(err.message),
+    });
+  }
+
   onOuvertureChange(value: string): void {
     this.ouverture.set(value ? (value as OuvertureInterruption) : null);
     this.applyFilters();
@@ -262,6 +307,7 @@ export class InterruptionListComponent implements OnInit {
     this.feederId.set(null);
     this.natureId.set(null);
     this.ouverture.set(null);
+    this.suiviIncident.set(false);
     this.dateDebut.set('');
     this.dateFin.set('');
     this.page.set(1);
@@ -292,6 +338,9 @@ export class InterruptionListComponent implements OnInit {
         break;
       case 'ouverture':
         this.ouverture.set(null);
+        break;
+      case 'suivi':
+        this.suiviIncident.set(false);
         break;
       case 'dateDebut':
         this.dateDebut.set('');
@@ -374,6 +423,8 @@ export class InterruptionListComponent implements OnInit {
     this.natureId.set(positiveInt(q.get('nature')));
     const ouverture = q.get('ouverture');
     this.ouverture.set(ouverture === 'ouvert' || ouverture === 'ferme' ? ouverture : null);
+    this.suiviIncident.set(q.get('suivi') === '1');
+    this.onglet.set(q.get('onglet') === 'brouillons' ? 'brouillons' : 'interruptions');
     const isoDate = /^\d{4}-\d{2}-\d{2}$/;
     this.dateDebut.set(isoDate.test(q.get('du') ?? '') ? (q.get('du') as string) : '');
     this.dateFin.set(isoDate.test(q.get('au') ?? '') ? (q.get('au') as string) : '');
@@ -394,6 +445,8 @@ export class InterruptionListComponent implements OnInit {
         feeder: this.feederId(),
         nature: this.natureId(),
         ouverture: this.ouverture(),
+        suivi: this.suiviIncident() ? 1 : null,
+        onglet: this.onglet() === 'brouillons' ? 'brouillons' : null,
         du: this.dateDebut() || null,
         au: this.dateFin() || null,
         page: this.page() > 1 ? this.page() : null,
@@ -457,6 +510,7 @@ export class InterruptionListComponent implements OnInit {
     if (feeder) parts.push(`feeder ${feeder.libelle}`);
     if (nature) parts.push(`nature ${nature.libelle}`);
     if (this.ouverture() === 'ouvert') parts.push('en cours seulement');
+    if (this.suiviIncident()) parts.push('suivi incident');
     return parts.length ? parts.join(', ') : 'Tous filtres';
   }
 
@@ -492,6 +546,7 @@ export class InterruptionListComponent implements OnInit {
       feeder_id: this.feederId() ?? undefined,
       nature_id: this.natureId() ?? undefined,
       ouverture: this.ouverture() ?? undefined,
+      suivi_incident: this.suiviIncident() || undefined,
       date_debut: dateDebut ? `${dateDebut}T00:00:00` : undefined,
       date_fin: dateFin ? `${dateFin}T23:59:59` : undefined,
     };

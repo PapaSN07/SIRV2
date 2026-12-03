@@ -2,7 +2,7 @@
   <header class="ecran__tete">
     <div class="ecran__titre">
       <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
-      <h2 id="schema-titre">Schéma unifilaire · interruption n° {{ interruption().numero_interruption }}</h2>
+      <h2 id="schema-titre">Schéma unifilaire · {{ interruption() ? 'interruption n° ' + interruption()!.numero_interruption : (titre() ?? 'nouvelle interruption') }}</h2>
     </div>
     @if (liste().length > 1) {
       <label class="ecran__schema">

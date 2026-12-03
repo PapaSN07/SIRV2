@@ -85,6 +85,69 @@
 
   <sir-interruptions-nav />
 
+  @if (canCreate()) {
+    <div class="sir-tabs onglets" role="tablist" aria-label="Interruptions et brouillons">
+      <button type="button" role="tab" class="sir-tab" [class.sir-tab--active]="onglet() === 'interruptions'" [attr.aria-selected]="onglet() === 'interruptions'" (click)="choisirOnglet('interruptions')">
+        <span class="material-symbols-outlined" aria-hidden="true">list_alt</span>
+        Interruptions saisies
+      </button>
+      <button type="button" role="tab" class="sir-tab" [class.sir-tab--active]="onglet() === 'brouillons'" [attr.aria-selected]="onglet() === 'brouillons'" (click)="choisirOnglet('brouillons')">
+        <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
+        Brouillons du jour
+        @if (brouillons().length) { <span class="onglets__nombre">{{ brouillons().length }}</span> }
+      </button>
+    </div>
+  }
+
+  @if (onglet() === 'brouillons') {
+    <section class="table-panel brouillons" aria-label="Brouillons du jour">
+      @if (brouillonsChargement()) {
+        <p class="brouillons__vide">Chargement des brouillons…</p>
+      } @else if (!brouillons().length) {
+        <p class="brouillons__vide">
+          Aucun brouillon aujourd'hui. Le bouton « Brouillon » de la saisie range ici une interruption à finir ;
+          les brouillons sont gardés jusqu'à minuit.
+        </p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Enregistré à</th>
+                <th>Apparition</th>
+                <th>Feeder</th>
+                <th>Service</th>
+                <th class="data-table__num">Postes</th>
+                <th>Saisi par</th>
+                <th class="data-table__actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (b of brouillons(); track b.id) {
+                <tr class="data-table__row">
+                  <td class="data-table__nowrap">{{ b.updated_at | date: 'HH:mm' }}</td>
+                  <td class="data-table__nowrap">{{ b.date_apparition ? (b.date_apparition | date: 'dd/MM/yyyy HH:mm') : '—' }}</td>
+                  <td class="data-table__truncate">{{ b.feeder_libelle || '—' }}</td>
+                  <td class="data-table__truncate">{{ b.service_libelle || '—' }}</td>
+                  <td class="data-table__num">{{ b.nombre_postes }}</td>
+                  <td class="data-table__truncate">{{ b.saisi_par || '—' }}</td>
+                  <td>
+                    <div class="row-actions">
+                      <a class="sir-btn sir-btn--primary sir-btn--sm" routerLink="/interruptions/distribution/nouveau" [queryParams]="{ brouillon: b.id }">Reprendre</a>
+                      <button type="button" class="row-actions__btn" title="Supprimer le brouillon" aria-label="Supprimer le brouillon" (click)="supprimerBrouillon(b)">
+                        <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  } @else {
+
   <div class="filters-panel" [class.filters-panel--collapsed]="!filtersOpen()">
     <button
       type="button"
@@ -217,6 +280,11 @@
         </select>
       </div>
       }
+
+      <label class="field field--case">
+        <input type="checkbox" [checked]="suiviIncident()" (change)="onSuiviIncidentChange($event)" />
+        <span>Suivi incident seulement</span>
+      </label>
 
       <div class="filters-actions">
         <button type="button" class="sir-btn sir-btn--text" [attr.aria-expanded]="moreFilters()" (click)="moreFilters.set(!moreFilters())">
@@ -389,6 +457,9 @@
                   >
                     {{ row.numero_interruption }}
                   </a>
+                  @if (row.suivi_incident) {
+                    <span class="material-symbols-outlined badge-suivi" title="Suivi incident" aria-label="Suivi incident">notification_important</span>
+                  }
                 </td>
                 <td class="data-table__truncate">{{ row.service_libelle || '—' }}</td>
                 <td class="data-table__nowrap">{{ row.date_apparition | date: 'dd/MM/yyyy' }}</td>
@@ -477,6 +548,7 @@
       />
     }
   </div>
+  }
 
 </section>
 

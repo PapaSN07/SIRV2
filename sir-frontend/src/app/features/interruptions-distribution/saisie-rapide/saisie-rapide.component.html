@@ -1,0 +1,325 @@
+<section class="saisie">
+  <sir-page-header title="Nouvelle interruption" [breadcrumbs]="breadcrumbs" />
+
+  @if (brouillonId()) {
+    <p class="bandeau bandeau--brouillon" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
+      Brouillon repris{{ brouillonSaisiPar() ? ' (saisi par ' + brouillonSaisiPar() + ')' : '' }} : il disparaît
+      de l'onglet Brouillons dès que l'interruption est soumise.
+    </p>
+  }
+  @if (manquants().length) {
+    <p class="bandeau bandeau--erreur" role="alert">
+      <span class="material-symbols-outlined" aria-hidden="true">error</span>
+      <span><strong>À renseigner :</strong> {{ manquants().join(', ') }}.</span>
+    </p>
+  }
+
+  <form class="saisie__grille" [formGroup]="form" (ngSubmit)="soumettre()">
+    <!-- 1. Départ et feeder -->
+    <section class="carte carte--reseau" aria-labelledby="sr-titre-reseau">
+      <h2 id="sr-titre-reseau" class="carte__titre"><span class="carte__num">1</span> Départ et feeder</h2>
+      <div class="champs champs--3">
+        <label class="champ">
+          <span class="champ__label">Départ (poste source)</span>
+          <select id="sr-poste-source" class="champ__saisie" formControlName="poste_source_id">
+            <option [ngValue]="0">Choisir</option>
+            @for (ps of postesSources(); track ps.id) {
+              <option [ngValue]="ps.id">{{ ps.libelle }}</option>
+            }
+          </select>
+        </label>
+        <label class="champ">
+          <span class="champ__label">Feeder</span>
+          <select id="sr-feeder" class="champ__saisie" formControlName="feeder_id">
+            <option [ngValue]="0">{{ form.controls.poste_source_id.value >= 1 ? 'Choisir' : 'Choisir d\'abord le départ' }}</option>
+            @for (f of feeders(); track f.id) {
+              <option [ngValue]="f.id">{{ f.libelle }}</option>
+            }
+          </select>
+        </label>
+        @if (sousFeeders().length) {
+          <label class="champ">
+            <span class="champ__label">Sous-feeder</span>
+            <select id="sr-sous-feeder" class="champ__saisie" formControlName="sous_feeder_id">
+              <option [ngValue]="0">Choisir</option>
+              @for (sf of sousFeeders(); track sf.id) {
+                <option [ngValue]="sf.id">{{ sf.libelle }}</option>
+              }
+            </select>
+          </label>
+        } @else {
+          <label class="champ">
+            <span class="champ__label">Service</span>
+            <select class="champ__saisie" [disabled]="serviceId() === null" [value]="serviceId() ?? ''" (change)="onServiceSelect($event)">
+              @if (serviceId() === null) {
+                <option value="">Repris du feeder</option>
+              } @else if (!serviceDansListe()) {
+                <option [value]="serviceId()" selected>{{ serviceLibelle() }}</option>
+              }
+              @for (s of services(); track s.id) {
+                <option [value]="s.id" [selected]="s.id === serviceId()">{{ s.libelle }}</option>
+              }
+            </select>
+          </label>
+        }
+      </div>
+      @if (sousFeeders().length && serviceId() !== null) {
+        <p class="aide">Service : <strong>{{ serviceLibelle() }}</strong> (repris du feeder).</p>
+      }
+      @if (serviceEnAttente(); as s) {
+        <div class="confirmation" role="alertdialog" aria-label="Changer de service">
+          <span>Ranger l'interruption dans le service <strong>{{ s.libelle }}</strong> plutôt que celui du feeder (départ partagé) ?</span>
+          <button type="button" class="sir-btn sir-btn--primary sir-btn--sm" (click)="confirmerService()">Confirmer</button>
+          <button type="button" class="sir-btn sir-btn--outline-primary sir-btn--sm" (click)="annulerService()">Annuler</button>
+        </div>
+      }
+    </section>
+
+    <!-- 2. Postes impactés -->
+    <section class="carte carte--postes" aria-labelledby="sr-titre-postes">
+      <h2 id="sr-titre-postes" class="carte__titre">
+        <span class="carte__num">2</span> Postes impactés
+        <span class="compteur" id="sr-postes" tabindex="-1">
+          {{ nombreRetenus() }} poste{{ nombreRetenus() > 1 ? 's' : '' }} · {{ clientsRetenus() | number }} clients
+        </span>
+      </h2>
+
+      <div class="troncons">
+        @for (t of troncons(); track t.cle; let i = $index) {
+          <div class="troncon">
+            <div class="champ troncon__champ">
+              <span class="champ__label" [id]="'sr-troncon-' + t.cle">{{ i === 0 ? 'Jusqu\'au poste impacté' : 'Tronçon ' + (i + 1) + ' · jusqu\'au poste' }}</span>
+              <span class="recherche">
+                <input
+                  type="search"
+                  class="champ__saisie"
+                  autocomplete="off"
+                  placeholder="Nom ou code du poste"
+                  [attr.aria-labelledby]="'sr-troncon-' + t.cle"
+                  [value]="t.recherche"
+                  (input)="onRechercheTroncon(t.cle, $event)"
+                />
+                <button
+                  type="button"
+                  class="sir-icon-btn recherche__schema"
+                  data-tip="Ouvrir le schéma unifilaire"
+                  aria-label="Ouvrir le schéma unifilaire"
+                  (click)="ouvrirSchema(t)"
+                >
+                  <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
+                </button>
+              </span>
+              @if (t.resultats.length) {
+                <ul class="resultats" role="listbox">
+                  @for (p of t.resultats; track p.id) {
+                    <li>
+                      <button type="button" class="resultats__item" (click)="choisirPosteTroncon(t.cle, p)">
+                        <strong>{{ p.libelle }}</strong>
+                        <small>{{ p.code }}@if (p.feeder_libelle) { · {{ p.feeder_libelle }} }</small>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              }
+            </div>
+            @if (troncons().length > 1) {
+              <button type="button" class="sir-icon-btn" data-tip="Retirer ce tronçon" aria-label="Retirer ce tronçon" (click)="retirerTroncon(t.cle)">
+                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+              </button>
+            }
+          </div>
+        }
+        <div class="troncons__actions">
+          <button type="button" class="sir-btn sir-btn--outline-primary sir-btn--sm" (click)="ajouterTroncon()">
+            <span class="material-symbols-outlined" aria-hidden="true">add</span> Tronçon (postes en T)
+          </button>
+          <button type="button" class="sir-btn sir-btn--ghost sir-btn--sm" [disabled]="!postesFeeder().length" (click)="toutCocher()">
+            <span class="material-symbols-outlined" aria-hidden="true">done_all</span> Tout le feeder
+          </button>
+          @if (nombreRetenus()) {
+            <button type="button" class="sir-btn sir-btn--ghost sir-btn--sm" (click)="toutDecocher()">Tout décocher</button>
+          }
+        </div>
+      </div>
+
+      <div class="liste">
+        <div class="liste__entete">
+          <span>Liste des postes impactés</span>
+          <input type="search" class="champ__saisie liste__filtre" placeholder="Filtrer" aria-label="Filtrer la liste des postes" [value]="filtre()" (input)="onFiltre($event)" />
+        </div>
+        @if (chargementPostes()) {
+          <p class="liste__vide">Chargement des postes du feeder…</p>
+        } @else if (!lignes().length) {
+          <p class="liste__vide">
+            {{ form.controls.feeder_id.value >= 1 ? 'Aucun poste : cherchez-le ci-dessus ou ouvrez le schéma unifilaire.' : 'Choisissez le feeder : ses postes s\'affichent ici.' }}
+          </p>
+        } @else {
+          <ul class="liste__postes">
+            @for (l of lignes(); track l.poste.id) {
+              <li [class.coche]="l.coche">
+                <label>
+                  <input type="checkbox" [checked]="l.coche" (change)="basculer(l.poste, $any($event.target).checked)" />
+                  <span class="liste__libelle">{{ l.poste.libelle }}</span>
+                  <small>{{ l.poste.code }}@if (l.autre && l.poste.feeder_libelle) { · {{ l.poste.feeder_libelle }} }</small>
+                  <small class="liste__clients">{{ l.poste.nombre_clients ?? '—' }} cl.</small>
+                </label>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    </section>
+
+    <!-- 3. Nature et apparition -->
+    <section class="carte carte--nature" aria-labelledby="sr-titre-nature">
+      <h2 id="sr-titre-nature" class="carte__titre"><span class="carte__num">3</span> Nature et apparition</h2>
+      <label class="champ">
+        <span class="champ__label">Nature</span>
+        <select id="sr-nature" class="champ__saisie" formControlName="nature_id">
+          <option [ngValue]="0">Choisir</option>
+          @for (n of natures(); track n.id) {
+            <option [ngValue]="n.id">{{ n.libelle }}</option>
+          }
+        </select>
+      </label>
+      @if (naturePermanente() === true) {
+        <p class="aide aide--info">Défaut permanent : le workflow (interpellation, arrivée PDM, tronçonnement…) se suit sur la fiche.</p>
+      } @else if (naturePermanente() === false) {
+        <p class="aide">Pas de workflow pour cette nature : la fiche se clôture avec l'heure de remise.</p>
+      }
+      <div class="champs champs--2">
+        <label class="champ">
+          <span class="champ__label">Date d'apparition</span>
+          <input id="sr-date" type="date" class="champ__saisie" formControlName="date" />
+        </label>
+        <label class="champ">
+          <span class="champ__label">Heure</span>
+          <input type="time" class="champ__saisie" formControlName="heure" />
+        </label>
+      </div>
+      <button type="button" class="sir-btn sir-btn--ghost sir-btn--sm maintenant" (click)="maintenant()">
+        <span class="material-symbols-outlined" aria-hidden="true">schedule</span> Maintenant
+      </button>
+
+      <label class="suivi">
+        <input type="checkbox" formControlName="suivi_incident" />
+        <span>
+          <strong>Suivi incident</strong>
+          <small>Alerte SMS / e-mail aux destinataires du service ; modifiable jusqu'à la validation.</small>
+        </span>
+      </label>
+    </section>
+
+    <!-- Compléments : facultatifs maintenant, classification exigée à la clôture -->
+    <details class="carte carte--complements">
+      <summary class="carte__titre">
+        <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+        Compléments
+        <small>facultatifs à l'ouverture · cause, siège et signalisation exigés à la clôture</small>
+      </summary>
+      <div class="champs champs--3">
+        <label class="champ">
+          <span class="champ__label">Cause</span>
+          <select class="champ__saisie" formControlName="cause_id">
+            <option [ngValue]="0">—</option>
+            @for (c of causes(); track c.id) { <option [ngValue]="c.id">{{ c.libelle }}</option> }
+          </select>
+        </label>
+        <label class="champ">
+          <span class="champ__label">Siège</span>
+          <select class="champ__saisie" formControlName="siege_id">
+            <option [ngValue]="0">—</option>
+            @for (s of sieges(); track s.id) { <option [ngValue]="s.id">{{ s.libelle }}</option> }
+          </select>
+        </label>
+        <label class="champ">
+          <span class="champ__label">Signalisation</span>
+          <select class="champ__saisie" formControlName="signalisation_id">
+            <option [ngValue]="0">—</option>
+            @for (s of signalisations(); track s.id) { <option [ngValue]="s.id">{{ s.libelle }}</option> }
+          </select>
+        </label>
+        <label class="champ">
+          <span class="champ__label">Type de rapport</span>
+          <select class="champ__saisie" formControlName="type_end_id">
+            <option [ngValue]="0">—</option>
+            @for (t of typesEnd(); track t.id) { <option [ngValue]="t.id">{{ t.libelle }}</option> }
+          </select>
+        </label>
+        <label class="champ">
+          <span class="champ__label">Type réseau</span>
+          <select class="champ__saisie" formControlName="type_reseau_id">
+            <option [ngValue]="0">—</option>
+            @for (t of typesReseau(); track t.id) { <option [ngValue]="t.id">{{ t.libelle }}</option> }
+          </select>
+        </label>
+        <label class="champ">
+          <span class="champ__label">Puissance coupée (MW)</span>
+          <input type="number" min="0" step="0.1" class="champ__saisie" formControlName="puissance_coupee_mw" />
+        </label>
+        <label class="champ">
+          <span class="champ__label">Entreprise</span>
+          <select class="champ__saisie" formControlName="entreprise_id">
+            <option [ngValue]="0">Aucune</option>
+            @for (e of entreprises(); track e.id) { <option [ngValue]="e.id">{{ e.libelle }}</option> }
+          </select>
+        </label>
+        <label class="champ">
+          <span class="champ__label">Prestataire</span>
+          <select class="champ__saisie" formControlName="prestataire_id">
+            <option [ngValue]="0">Aucun</option>
+            @for (p of prestataires(); track p.id) { <option [ngValue]="p.id">{{ p.libelle }}</option> }
+          </select>
+        </label>
+        <label class="champ">
+          <span class="champ__label">Tension (kV)</span>
+          <input type="number" min="0" step="0.1" class="champ__saisie" formControlName="tension_kv" />
+        </label>
+        <label class="champ">
+          <span class="champ__label">Clients MT</span>
+          <input type="number" min="0" class="champ__saisie" formControlName="nombre_clients_mt" />
+        </label>
+        <label class="champ">
+          <span class="champ__label">Clients BT</span>
+          <input type="number" min="0" class="champ__saisie" formControlName="nombre_clients_bt" />
+        </label>
+        <div class="cases">
+          <label><input type="checkbox" formControlName="is_force_majeure" /> Force majeure</label>
+          <label><input type="checkbox" formControlName="has_extension_bt" /> Extension BT</label>
+        </div>
+      </div>
+      <label class="champ">
+        <span class="champ__label">Observations</span>
+        <textarea class="champ__saisie" rows="3" formControlName="observations" placeholder="Circonstances, actions entreprises…"></textarea>
+      </label>
+    </details>
+
+    @if (erreur()) {
+      <p class="bandeau bandeau--erreur saisie__pleine" role="alert">{{ erreur() }}</p>
+    }
+
+    <div class="actions">
+      <a class="sir-btn sir-btn--ghost" routerLink="/interruptions/distribution">Annuler</a>
+      <button type="button" class="sir-btn sir-btn--outline-primary" [disabled]="envoi() !== null" (click)="enregistrerBrouillon()">
+        <span class="material-symbols-outlined" aria-hidden="true">{{ envoi() === 'brouillon' ? 'progress_activity' : 'edit_note' }}</span>
+        Brouillon
+      </button>
+      <button type="submit" class="sir-btn sir-btn--primary" [disabled]="envoi() !== null">
+        <span class="material-symbols-outlined" aria-hidden="true">{{ envoi() === 'soumission' ? 'progress_activity' : 'send' }}</span>
+        Soumettre
+      </button>
+    </div>
+  </form>
+
+  @if (schemaOuvert(); as s) {
+    <sir-schema-selection
+      [regionId]="regionId()"
+      [dejaChoisis]="retenusIds()"
+      [posteCible]="s.posteCible"
+      titre="nouvelle interruption"
+      (choisis)="surPostesDuSchema($event)"
+      (fermer)="schemaOuvert.set(null)"
+    />
+  }
+</section>

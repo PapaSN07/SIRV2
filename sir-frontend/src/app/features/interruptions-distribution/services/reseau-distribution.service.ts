@@ -56,6 +56,7 @@ export class ReseauDistributionService {
     if (params.service_id) httpParams = httpParams.set('service_id', params.service_id);
     if (params.region_id) httpParams = httpParams.set('region_id', params.region_id);
     if (params.poste_source_id) httpParams = httpParams.set('poste_source_id', params.poste_source_id);
+    if (params.q) httpParams = httpParams.set('q', params.q);
 
     return this.http
       .get<ApiResponse<PaginatedResponse<T>>>(`${this.apiUrl}/${resource}`, { params: httpParams })

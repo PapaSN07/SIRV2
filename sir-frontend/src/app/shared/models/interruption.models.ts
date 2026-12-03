@@ -46,6 +46,8 @@ export interface InterruptionDistribution {
   observations: string | null;
   is_force_majeure: boolean;
   is_fugitive: boolean;
+  /** Interruption suivie comme incident (filtre, alerte SMS / e-mail). */
+  suivi_incident?: boolean;
   tension_kv: number | null;
   nombre_clients_mt: number | null;
   nombre_clients_bt: number | null;
@@ -58,6 +60,8 @@ export interface InterruptionDistribution {
   updated_at: string;
   cause_libelle?: string | null;
   nature_libelle?: string | null;
+  /** Code FIS de la nature : le workflow ne s'affiche que pour PERMANENT. */
+  nature_code?: string | null;
   siege_libelle?: string | null;
   service_libelle?: string | null;
   poste_source_libelle?: string | null;
@@ -125,12 +129,13 @@ export interface InterruptionDistributionCreate {
   sous_feeder_id?: number | null;
   /** Service proposé par le feeder, modifiable (départ partagé entre deux services). */
   service_id?: number | null;
-  cause_id: number;
   nature_id: number;
-  siege_id: number;
-  signalisation_id: number;
-  type_end_id: number;
-  type_reseau_id: number;
+  /** Saisie rapide : classification facultative à l'ouverture, exigée à la clôture. */
+  cause_id?: number | null;
+  siege_id?: number | null;
+  signalisation_id?: number | null;
+  type_end_id?: number | null;
+  type_reseau_id?: number | null;
   puissance_coupee_mw?: number | null;
   localisation?: string | null;
   observations?: string | null;
@@ -143,6 +148,56 @@ export interface InterruptionDistributionCreate {
   nombre_clients_bt?: number | null;
   is_programme?: boolean;
   has_extension_bt?: boolean;
+  /** Postes impactés enregistrés avec l'interruption (saisie en une fenêtre). */
+  poste_ids?: number[];
+  suivi_incident?: boolean;
+  /** Brouillon d'origine, supprimé à la création. */
+  brouillon_id?: number | null;
+}
+
+/** Brouillon de saisie (journée en cours), visible dans l'onglet « Brouillons » de la liste. */
+export interface BrouillonInterruption {
+  id: number;
+  feeder_id: number | null;
+  feeder_libelle: string | null;
+  service_libelle: string | null;
+  date_apparition: string | null;
+  nombre_postes: number;
+  donnees: BrouillonDonnees;
+  created_by_id: number;
+  saisi_par: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Poste retenu dans la saisie (libellés gardés pour réafficher un brouillon sans recharger). */
+export interface PosteSaisi {
+  id: number;
+  code: string | null;
+  libelle: string;
+  nombre_clients: number | null;
+  feeder_libelle: string | null;
+}
+
+/** Valeurs du formulaire de saisie rapide conservées dans un brouillon. */
+export interface BrouillonDonnees {
+  poste_source_id?: number;
+  feeder_id?: number;
+  sous_feeder_id?: number;
+  service_id?: number | null;
+  postes?: PosteSaisi[];
+  nature_id?: number;
+  date?: string;
+  heure?: string;
+  suivi_incident?: boolean;
+  complements?: Record<string, string | number | boolean | null>;
+}
+
+export interface BrouillonInterruptionRequest {
+  feeder_id: number | null;
+  date_apparition: string | null;
+  nombre_postes: number;
+  donnees: BrouillonDonnees;
 }
 
 export interface InterruptionDistributionUpdate {
@@ -152,12 +207,12 @@ export interface InterruptionDistributionUpdate {
   feeder_id?: number;
   sous_feeder_id?: number | null;
   service_id?: number;
-  cause_id?: number;
+  cause_id?: number | null;
   nature_id?: number;
-  siege_id?: number;
-  signalisation_id?: number;
-  type_end_id?: number;
-  type_reseau_id?: number;
+  siege_id?: number | null;
+  signalisation_id?: number | null;
+  type_end_id?: number | null;
+  type_reseau_id?: number | null;
   puissance_coupee_mw?: number | null;
   localisation?: string | null;
   observations?: string | null;
@@ -204,6 +259,8 @@ export interface InterruptionListParams {
   statut?: StatutInterruption;
   date_debut?: string;
   date_fin?: string;
+  /** true : interruptions en suivi incident seulement. */
+  suivi_incident?: boolean;
 }
 
 export type WorkflowEtat = 'terminee' | 'active' | 'verrouillee';
