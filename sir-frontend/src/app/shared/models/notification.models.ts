@@ -2,6 +2,9 @@ export type NotificationEventType =
   | 'interruption_creee'
   | 'interruption_cloturee'
   | 'interruption_validee'
+  | 'interruption_renvoyee'
+  | 'interruption_alerte_24h'
+  | 'interruption_suivi_incident'
   | 'rapport_pret'
   | 'napt_soumis';
 

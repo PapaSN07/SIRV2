@@ -13,12 +13,13 @@ class InterruptionDistributionCreate(BaseModel):
     poste_source_id: int = Field(..., ge=1)
     feeder_id: int = Field(..., ge=1)
     sous_feeder_id: int | None = Field(default=None, ge=1)
-    cause_id: int = Field(..., ge=1)
     nature_id: int = Field(..., ge=1)
-    siege_id: int = Field(..., ge=1)
-    signalisation_id: int = Field(..., ge=1)
-    type_end_id: int = Field(..., ge=1)
-    type_reseau_id: int = Field(..., ge=1)
+    # Saisie rapide : classification facultative à l'ouverture, obligatoire à la clôture
+    cause_id: int | None = Field(default=None, ge=1)
+    siege_id: int | None = Field(default=None, ge=1)
+    signalisation_id: int | None = Field(default=None, ge=1)
+    type_end_id: int | None = Field(default=None, ge=1)
+    type_reseau_id: int | None = Field(default=None, ge=1)
     puissance_coupee_mw: float | None = Field(default=None, ge=0)
     localisation: str | None = Field(default=None, max_length=500)
     observations: str | None = Field(default=None, max_length=2000)
@@ -35,6 +36,16 @@ class InterruptionDistributionCreate(BaseModel):
     region_id: int | None = Field(default=None, ge=1)
     # Service proposé par le feeder, modifiable (départ partagé entre deux services, ex. YEN)
     service_id: int | None = Field(default=None, ge=1)
+    # Saisie en une fenêtre : postes impactés enregistrés avec l'interruption
+    poste_ids: list[int] = Field(default_factory=list, max_length=500)
+    # Interruption suivie comme incident : alerte SMS / e-mail aux destinataires du service
+    suivi_incident: bool = False
+    # Brouillon d'origine, supprimé à la création
+    brouillon_id: int | None = Field(default=None, ge=1)
+
+
+class SuiviIncidentRequest(BaseModel):
+    suivi_incident: bool
 
 
 class InterruptionDistributionUpdate(BaseModel):
@@ -119,6 +130,7 @@ class InterruptionDistributionResponse(BaseModel):
     observations: str | None
     is_force_majeure: bool
     is_fugitive: bool
+    suivi_incident: bool = False
     tension_kv: float | None = None
     nombre_clients_mt: int | None = None
     nombre_clients_bt: int | None = None
@@ -133,6 +145,8 @@ class InterruptionDistributionResponse(BaseModel):
     prestataire_libelle: str | None = None
     cause_libelle: str | None = None
     nature_libelle: str | None = None
+    # Code FIS de la nature : le workflow opérationnel ne s'affiche que pour PERMANENT
+    nature_code: str | None = None
     siege_libelle: str | None = None
     service_libelle: str | None = None
     poste_source_libelle: str | None = None

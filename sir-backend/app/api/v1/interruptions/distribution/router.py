@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -31,12 +31,15 @@ from app.schemas.interruption_distribution import (
     PosteImpacteResponse,
     PosteInterruptionCreate,
     StatutInterruption,
+    SuiviIncidentRequest,
 )
+from app.schemas.brouillon_interruption import BrouillonInterruptionRequest, BrouillonInterruptionResponse
 from app.schemas.interruption_workflow import (
     InterruptionWorkflowResponse,
     WorkflowEtapeUpdate,
 )
 from app.services import fis_import_service
+from app.services import brouillon_interruption_service
 from app.services import interruption_distribution_service
 from app.services import interruption_workflow_service
 
@@ -177,6 +180,7 @@ async def export_interruptions_distribution(
     statut: StatutInterruption | None = Query(default=None),
     date_debut: datetime | None = Query(default=None),
     date_fin: datetime | None = Query(default=None),
+    suivi_incident: bool | None = Query(default=None, description="true : interruptions en suivi incident"),
     libelle: str = Query("Tous filtres", max_length=300, description="Filtres lisibles, repris en tête du fichier"),
     db: AsyncSession = Depends(get_db),
     current_user: Utilisateur = Depends(require_permission("interruptions_distribution", "read")),
@@ -194,6 +198,7 @@ async def export_interruptions_distribution(
         statut=statut,
         date_debut=date_debut,
         date_fin=date_fin,
+        suivi_incident=suivi_incident,
     )
     return Response(
         content=contenu,
@@ -219,6 +224,7 @@ async def list_interruptions_distribution(
     statut: StatutInterruption | None = Query(default=None),
     date_debut: datetime | None = Query(default=None),
     date_fin: datetime | None = Query(default=None),
+    suivi_incident: bool | None = Query(default=None, description="true : interruptions en suivi incident"),
     db: AsyncSession = Depends(get_db),
     current_user: Utilisateur = Depends(
         require_permission("interruptions_distribution", "read")
@@ -237,6 +243,7 @@ async def list_interruptions_distribution(
         statut=statut,
         date_debut=date_debut,
         date_fin=date_fin,
+        suivi_incident=suivi_incident,
     )
     return ApiResponse.success(result)
 
@@ -256,6 +263,7 @@ async def stats_interruptions_distribution(
     statut: StatutInterruption | None = Query(default=None),
     date_debut: datetime | None = Query(default=None),
     date_fin: datetime | None = Query(default=None),
+    suivi_incident: bool | None = Query(default=None, description="true : interruptions en suivi incident"),
     db: AsyncSession = Depends(get_db),
     current_user: Utilisateur = Depends(
         require_permission("interruptions_distribution", "read")
@@ -272,6 +280,7 @@ async def stats_interruptions_distribution(
         statut=statut,
         date_debut=date_debut,
         date_fin=date_fin,
+        suivi_incident=suivi_incident,
     )
     return ApiResponse.success(result)
 
@@ -290,6 +299,92 @@ async def create_interruption_distribution(
     ),
 ) -> ApiResponse[InterruptionDistributionResponse]:
     result = await interruption_distribution_service.create(db, body, current_user)
+    return ApiResponse.success(result)
+
+
+# Brouillons de saisie (journée en cours) — routes statiques avant /{interruption_id}
+@router.get(
+    "/brouillons",
+    response_model=ApiResponse[list[BrouillonInterruptionResponse]],
+    summary="Brouillons de saisie du jour (périmètre de l'utilisateur)",
+)
+async def lister_brouillons(
+    db: AsyncSession = Depends(get_db),
+    current_user: Utilisateur = Depends(require_permission("interruptions_distribution", "create")),
+) -> ApiResponse[list[BrouillonInterruptionResponse]]:
+    return ApiResponse.success(await brouillon_interruption_service.lister(db, current_user))
+
+
+@router.post(
+    "/brouillons",
+    response_model=ApiResponse[BrouillonInterruptionResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Mettre une saisie de côté (brouillon du jour)",
+)
+async def creer_brouillon(
+    body: BrouillonInterruptionRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: Utilisateur = Depends(require_permission("interruptions_distribution", "create")),
+) -> ApiResponse[BrouillonInterruptionResponse]:
+    return ApiResponse.success(await brouillon_interruption_service.creer(db, body, current_user))
+
+
+@router.get(
+    "/brouillons/{brouillon_id}",
+    response_model=ApiResponse[BrouillonInterruptionResponse],
+    summary="Ouvrir un brouillon de saisie",
+)
+async def obtenir_brouillon(
+    brouillon_id: int = Path(ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: Utilisateur = Depends(require_permission("interruptions_distribution", "create")),
+) -> ApiResponse[BrouillonInterruptionResponse]:
+    return ApiResponse.success(await brouillon_interruption_service.obtenir(db, brouillon_id, current_user))
+
+
+@router.put(
+    "/brouillons/{brouillon_id}",
+    response_model=ApiResponse[BrouillonInterruptionResponse],
+    summary="Mettre à jour un brouillon de saisie",
+)
+async def modifier_brouillon(
+    body: BrouillonInterruptionRequest,
+    brouillon_id: int = Path(ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: Utilisateur = Depends(require_permission("interruptions_distribution", "create")),
+) -> ApiResponse[BrouillonInterruptionResponse]:
+    return ApiResponse.success(await brouillon_interruption_service.modifier(db, brouillon_id, body, current_user))
+
+
+@router.delete(
+    "/brouillons/{brouillon_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Supprimer un brouillon de saisie",
+)
+async def supprimer_brouillon(
+    brouillon_id: int = Path(ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: Utilisateur = Depends(require_permission("interruptions_distribution", "create")),
+) -> Response:
+    await brouillon_interruption_service.supprimer(db, brouillon_id, current_user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch(
+    "/{interruption_id}/suivi-incident",
+    response_model=ApiResponse[InterruptionDistributionResponse],
+    summary="Cocher / décocher « Suivi incident » (jusqu'à la validation)",
+)
+async def definir_suivi_incident(
+    body: SuiviIncidentRequest,
+    interruption_id: int = Path(ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: Utilisateur = Depends(require_permission("interruptions_distribution", "read")),
+) -> ApiResponse[InterruptionDistributionResponse]:
+    result = await interruption_distribution_service.definir_suivi_incident(
+        db, interruption_id, body.suivi_incident, current_user
+    )
     return ApiResponse.success(result)
 
 

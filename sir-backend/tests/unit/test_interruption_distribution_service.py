@@ -714,6 +714,8 @@ async def test_cloturer_no_postes_raises_422() -> None:
     interruption.statut = "en_cours"
     interruption.created_by_id = 1
     interruption.date_apparition = datetime(2026, 6, 12, 10, 0, 0)
+    # Classification complète (obligatoire à la clôture depuis la saisie rapide)
+    interruption.nature_id = interruption.cause_id = interruption.siege_id = interruption.signalisation_id = 1
 
     with patch(
         "app.services.interruption_distribution_service._get_interruption_accessible",
@@ -753,6 +755,8 @@ async def test_cloturer_cinq_minutes_sans_poste_passe() -> None:
     interruption.statut = "en_cours"
     interruption.created_by_id = 1
     interruption.date_apparition = apparition
+    # Classification complète (obligatoire à la clôture depuis la saisie rapide)
+    interruption.nature_id = interruption.cause_id = interruption.siege_id = interruption.signalisation_id = 1
     interruption.numero_interruption = 1
     interruption.type_direction = "distribution"
     interruption.is_force_majeure = False

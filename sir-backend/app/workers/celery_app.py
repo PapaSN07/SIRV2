@@ -15,6 +15,7 @@ celery_app = Celery(
         "app.workers.tasks.alertes",
         "app.workers.tasks.rapports_planifies",
         "app.workers.tasks.base_clients",
+        "app.workers.tasks.brouillons",
     ],
 )
 
@@ -29,6 +30,11 @@ celery_app.conf.update(
     # Tâches planifiées : le worker est lancé avec -B (beat intégré, un seul worker)
     beat_schedule={
         "alertes-retard-24h": {"task": "alertes_retard_24h", "schedule": 3600.0},
+        # Brouillons de saisie : gardés la journée en cours (décision SENELEC du 03/12/2026)
+        "purge-brouillons-0h05": {
+            "task": "purger_brouillons_interruption",
+            "schedule": crontab(hour=0, minute=5),
+        },
         # Base clients SAIFI/SAIDI : une photo par mois, prise automatiquement le 1er à 0 h (heure
         # de Dakar) pour le mois qui vient de se terminer — décision SENELEC du 19/11/2026
         "base-clients-bi-ods-1er-0h": {

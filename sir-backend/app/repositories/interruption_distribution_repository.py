@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, extract, func, select
+from sqlalchemy import delete, extract, false, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -70,6 +70,7 @@ def _apply_list_filters(
     date_debut: datetime | None,
     date_fin: datetime | None,
     with_order: bool = True,
+    suivi_incident: bool | None = None,
 ):
     if region_id is not None:
         # Région portée par l'interruption (Dakar BCC / Régions BRC) : les services couvrent les deux
@@ -90,6 +91,8 @@ def _apply_list_filters(
         query = query.where(Interruption.date_apparition >= date_debut)
     if date_fin is not None:
         query = query.where(Interruption.date_apparition <= date_fin)
+    if suivi_incident is not None:
+        query = query.where(Interruption.suivi_incident == (true() if suivi_incident else false()))
     if with_order:
         return query.order_by(Interruption.date_apparition.desc())
     return query
@@ -116,6 +119,7 @@ def _apply_filters(
     statut: str | None,
     date_debut: datetime | None,
     date_fin: datetime | None,
+    suivi_incident: bool | None = None,
 ):
     return _apply_list_filters(
         query,
@@ -127,6 +131,7 @@ def _apply_filters(
         statut=statut,
         date_debut=date_debut,
         date_fin=date_fin,
+        suivi_incident=suivi_incident,
     )
 
 
@@ -320,6 +325,7 @@ async def list_interruptions_paginated(
     date_debut: datetime | None = None,
     date_fin: datetime | None = None,
     max_page_size: int | None = None,
+    suivi_incident: bool | None = None,
 ) -> PaginatedResponse:
     query = _base_distribution_query()
     query = _apply_scope(query, scope)
@@ -333,6 +339,7 @@ async def list_interruptions_paginated(
         statut=statut,
         date_debut=date_debut,
         date_fin=date_fin,
+        suivi_incident=suivi_incident,
     )
     if max_page_size is not None:
         return await paginate(db, query, page, page_size, scalar_type=Interruption, max_page_size=max_page_size)
@@ -352,6 +359,7 @@ async def count_interruptions_scoped(
     date_debut: datetime | None = None,
     date_fin: datetime | None = None,
     non_validees_only: bool = False,
+    suivi_incident: bool | None = None,
 ) -> int:
     query = (
         select(func.count())
@@ -374,6 +382,7 @@ async def count_interruptions_scoped(
         date_debut=date_debut,
         date_fin=date_fin,
         with_order=False,
+        suivi_incident=suivi_incident,
     )
     if non_validees_only:
         query = query.where(Interruption.statut.in_(("en_cours", "cloture")))

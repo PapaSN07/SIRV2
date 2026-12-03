@@ -25,6 +25,7 @@ _SMS_EVENTS = frozenset(
         NotificationEventType.INTERRUPTION_VALIDEE,
         NotificationEventType.INTERRUPTION_RENVOYEE,
         NotificationEventType.INTERRUPTION_ALERTE_24H,
+        NotificationEventType.INTERRUPTION_SUIVI_INCIDENT,
     }
 )
 

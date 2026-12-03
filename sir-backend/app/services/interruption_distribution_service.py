@@ -15,7 +15,7 @@ from app.models.interruption_statut_historique import (
     ACTION_VALIDATION,
 )
 from app.models.interruption_workflow import ETAPE_INTERPELLATION
-from app.models.interruptions import Interruption, InterruptionDistribution, PosteInterruption
+from app.models.interruptions import STATUTS_VALIDES, Interruption, InterruptionDistribution, PosteInterruption
 from app.models.reseau import Feeder, Poste
 from app.models.sig import TronconSig as TronconSigOrm
 from app.models.utilisateurs import Utilisateur
@@ -37,6 +37,7 @@ from app.schemas.interruption_statut import (
     ValidationLotRequest,
     ValidationLotResponse,
 )
+from app.services import brouillon_interruption_service as brouillon_service
 from app.services import interruption_cycle_service
 from app.schemas.interruption_distribution import (
     EnergieNdSummaryResponse,
@@ -305,14 +306,21 @@ def _nature_programmee(nature: object | None) -> bool:
 async def _validate_referentiel_distribution(
     db: AsyncSession,
     *,
-    cause_id: int,
-    nature_id: int,
-    siege_id: int,
-    signalisation_id: int,
+    cause_id: int | None,
+    nature_id: int | None,
+    siege_id: int | None,
+    signalisation_id: int | None,
 ) -> bool:
-    """Valide les référentiels ; renvoie True si la nature est une coupure programmée."""
-    cause = await ref_repo.get_by_id(db, "causes", cause_id)
-    if cause is None or not cause.is_active:
+    """Valide les référentiels renseignés ; renvoie True si la nature est une coupure programmée.
+
+    Saisie rapide : seule la nature est demandée à l'ouverture ; cause, siège et signalisation
+    peuvent attendre la clôture (``_champs_manquants_cloture``).
+    """
+    if cause_id is None:
+        cause = None
+    else:
+        cause = await ref_repo.get_by_id(db, "causes", cause_id)
+    if cause_id is not None and (cause is None or not cause.is_active):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -321,7 +329,7 @@ async def _validate_referentiel_distribution(
                 "error": f"Cause {cause_id} introuvable ou inactive",
             },
         )
-    if cause.type_reseau not in _DISTRIBUTION_TYPE_RESEAU:
+    if cause is not None and cause.type_reseau not in _DISTRIBUTION_TYPE_RESEAU:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -331,8 +339,8 @@ async def _validate_referentiel_distribution(
             },
         )
 
-    nature = await ref_repo.get_by_id(db, "natures", nature_id)
-    if nature is None or not nature.is_active:
+    nature = await ref_repo.get_by_id(db, "natures", nature_id) if nature_id is not None else None
+    if nature_id is not None and (nature is None or not nature.is_active):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -342,8 +350,8 @@ async def _validate_referentiel_distribution(
             },
         )
 
-    siege = await ref_repo.get_by_id(db, "sieges", siege_id)
-    if siege is None or not siege.is_active:
+    siege = await ref_repo.get_by_id(db, "sieges", siege_id) if siege_id is not None else None
+    if siege_id is not None and (siege is None or not siege.is_active):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -352,7 +360,7 @@ async def _validate_referentiel_distribution(
                 "error": f"Siège {siege_id} introuvable ou inactive",
             },
         )
-    if siege.type_reseau not in _DISTRIBUTION_TYPE_RESEAU:
+    if siege is not None and siege.type_reseau not in _DISTRIBUTION_TYPE_RESEAU:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -362,8 +370,10 @@ async def _validate_referentiel_distribution(
             },
         )
 
-    signalisation = await ref_repo.get_by_id(db, "signalisations", signalisation_id)
-    if signalisation is None or not signalisation.is_active:
+    signalisation = (
+        await ref_repo.get_by_id(db, "signalisations", signalisation_id) if signalisation_id is not None else None
+    )
+    if signalisation_id is not None and (signalisation is None or not signalisation.is_active):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -372,7 +382,7 @@ async def _validate_referentiel_distribution(
                 "error": f"Signalisation {signalisation_id} introuvable ou inactive",
             },
         )
-    if signalisation.type_reseau not in _DISTRIBUTION_TYPE_RESEAU:
+    if signalisation is not None and signalisation.type_reseau not in _DISTRIBUTION_TYPE_RESEAU:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -479,6 +489,7 @@ def _to_response(
         observations=interruption.observations,
         is_force_majeure=interruption.is_force_majeure,
         is_fugitive=interruption.is_fugitive,
+        suivi_incident=bool(interruption.suivi_incident),
         tension_kv=float(distribution.tension_kv) if distribution.tension_kv is not None else None,
         nombre_clients_mt=distribution.nombre_clients_mt,
         nombre_clients_bt=distribution.nombre_clients_bt,
@@ -493,6 +504,7 @@ def _to_response(
         prestataire_libelle=interruption.prestataire.libelle if interruption.prestataire else None,
         cause_libelle=interruption.cause.libelle if interruption.cause else None,
         nature_libelle=interruption.nature.libelle if interruption.nature else None,
+        nature_code=interruption.nature.code if interruption.nature else None,
         siege_libelle=interruption.siege.libelle if interruption.siege else None,
         service_libelle=interruption.service.libelle if interruption.service else None,
         poste_source_libelle=interruption.poste_source.libelle if interruption.poste_source else None,
@@ -663,6 +675,7 @@ async def create(
         "is_fugitive": body.is_fugitive,
         "entreprise_id": body.entreprise_id,
         "prestataire_id": body.prestataire_id,
+        "suivi_incident": body.suivi_incident,
         "created_by_id": current_user.id,
     }
 
@@ -698,6 +711,21 @@ async def create(
         db, interruption, action=ACTION_CREATION, ancien_statut=None, user=current_user
     )
 
+    # Saisie en une fenêtre : postes impactés enregistrés avec l'interruption (même transaction)
+    if body.poste_ids:
+        postes: list[Poste] = []
+        for poste_id in dict.fromkeys(body.poste_ids):
+            poste = await reseau_repo.get_poste(db, poste_id)
+            if poste is not None and poste.is_active:
+                postes.append(poste)
+        if not postes:
+            raise _erreur_422("Aucun des postes impactés choisis n'existe ou n'est actif")
+        await _bulk_link_postes(db, interruption, postes, current_user, verifier_perimetre=False, valider=False)
+
+    # Brouillon soumis : il disparaît avec la création
+    if body.brouillon_id is not None:
+        await brouillon_service.supprimer_apres_soumission(db, body.brouillon_id, current_user)
+
     await db.commit()
 
     from app.services import notification_dispatch_service
@@ -709,7 +737,61 @@ async def create(
         entity_id=interruption.id,
         service_id=service_id,
     )
+    if body.suivi_incident:
+        _alerter_suivi_incident(interruption.id, service_id)
 
+    return await _response_after_commit(db, interruption.id)
+
+
+def _alerter_suivi_incident(interruption_id: int, service_id: int | None) -> None:
+    """Alerte SMS / e-mail aux destinataires du service : interruption passée en suivi incident."""
+    from app.services import notification_dispatch_service
+    from app.schemas.notifications import NotificationEventType
+
+    notification_dispatch_service.schedule_event(
+        event_type=NotificationEventType.INTERRUPTION_SUIVI_INCIDENT,
+        entity_type="interruption",
+        entity_id=interruption_id,
+        service_id=service_id,
+    )
+
+
+async def definir_suivi_incident(
+    db: AsyncSession,
+    interruption_id: int,
+    valeur: bool,
+    current_user: Utilisateur,
+) -> InterruptionDistributionResponse:
+    """Coche / décoche « Suivi incident » jusqu'à la validation (saisisseur ou validateur)."""
+    interruption = await _get_interruption_accessible(db, interruption_id, current_user)
+    if interruption.statut in STATUTS_VALIDES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "status": "error",
+                "data": None,
+                "error": "Interruption validée : le suivi incident ne se modifie plus",
+            },
+        )
+    if not is_superadmin(current_user) and not _user_role_names(current_user).intersection(VALIDATE_ROLES):
+        _ensure_can_modify(current_user, interruption)
+    ancien = bool(interruption.suivi_incident)
+    if ancien == valeur:
+        return await _response_after_commit(db, interruption.id)
+    interruption.suivi_incident = valeur
+    interruption.updated_by_id = current_user.id
+    await log_audit(
+        db,
+        table_name="interruptions",
+        record_id=interruption.id,
+        action=ACTION_UPDATE,
+        user_id=current_user.id,
+        old_values={"suivi_incident": ancien},
+        new_values={"suivi_incident": valeur},
+    )
+    await db.commit()
+    if valeur:
+        _alerter_suivi_incident(interruption.id, interruption.service_id)
     return await _response_after_commit(db, interruption.id)
 
 
@@ -762,6 +844,7 @@ async def list_items(
     date_debut: datetime | None = None,
     date_fin: datetime | None = None,
     _max_page_size: int | None = None,
+    suivi_incident: bool | None = None,
 ) -> PaginatedResponse[InterruptionDistributionResponse]:
     """Liste paginée des interruptions distribution avec scope RBAC automatique."""
     _ensure_can_read(current_user)
@@ -803,6 +886,7 @@ async def list_items(
         date_debut=date_debut,
         date_fin=date_fin,
         max_page_size=_max_page_size,
+        suivi_incident=suivi_incident,
     )
 
     items: list[InterruptionDistributionResponse] = []
@@ -850,6 +934,7 @@ async def get_stats(
     statut: str | None = None,
     date_debut: datetime | None = None,
     date_fin: datetime | None = None,
+    suivi_incident: bool | None = None,
 ) -> InterruptionDistributionStatsResponse:
     """Compteurs liste (total, non validées, en cours) dans le périmètre RBAC."""
     _ensure_can_read(current_user)
@@ -865,6 +950,7 @@ async def get_stats(
         "statut": statut,
         "date_debut": date_debut,
         "date_fin": date_fin,
+        "suivi_incident": suivi_incident,
     }
     total = await repo.count_interruptions_scoped(db, scope=scope, **filter_kwargs)
     non_validees = await repo.count_interruptions_scoped(db, scope=scope, non_validees_only=True, **filter_kwargs)
@@ -879,6 +965,7 @@ async def get_stats(
         statut=None,
         date_debut=date_debut,
         date_fin=date_fin,
+        suivi_incident=suivi_incident,
     )
     return InterruptionDistributionStatsResponse(
         total=total,
@@ -1183,7 +1270,9 @@ async def _bulk_link_postes(
     current_user: Utilisateur,
     *,
     verifier_perimetre: bool = True,
+    valider: bool = True,
 ) -> PosteImpacteBulkResponse:
+    """Associe des postes ; ``valider=False`` laisse le commit à l'appelant (création en une fenêtre)."""
     linked_ids = await repo.list_linked_poste_ids(db, interruption.id)
     added: list[PosteImpacteResponse] = []
     skipped = 0
@@ -1226,7 +1315,8 @@ async def _bulk_link_postes(
             },
         )
 
-    await db.commit()
+    if valider:
+        await db.commit()
     return PosteImpacteBulkResponse(
         added_count=len(added),
         skipped_count=skipped,
@@ -1599,6 +1689,17 @@ async def update(
     return await _response_after_commit(db, interruption.id)
 
 
+def _champs_manquants_cloture(interruption: Interruption) -> list[str]:
+    """Classification à compléter avant la clôture (facultative à l'ouverture en saisie rapide)."""
+    champs = (
+        ("nature_id", "nature"),
+        ("cause_id", "cause"),
+        ("siege_id", "siège"),
+        ("signalisation_id", "signalisation"),
+    )
+    return [libelle for champ, libelle in champs if getattr(interruption, champ) is None]
+
+
 # Au-delà de cette durée, au moins un poste impacté est obligatoire pour clôturer.
 POSTES_OBLIGATOIRES_APRES_MINUTES = 5
 
@@ -1657,6 +1758,9 @@ async def cloturer(
 
     duree_minutes = _compute_duree_minutes(interruption.date_apparition, body.date_remise)
     _ensure_remise_pas_dans_le_futur(body.date_remise)
+    manquants = _champs_manquants_cloture(interruption)
+    if manquants:
+        raise _erreur_422(f"Avant de clôturer, renseignez : {', '.join(manquants)}")
 
     if duree_minutes > POSTES_OBLIGATOIRES_APRES_MINUTES:
         postes_count = await repo.count_postes_for_interruption(db, interruption.id)

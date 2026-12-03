@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     UniqueConstraint,
     event,
+    text,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -110,6 +111,10 @@ class Interruption(Base):
     )
     is_force_majeure: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_fugitive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Interruption suivie comme incident (filtre « Suivi incidents », alerte SMS / e-mail au cochage)
+    suivi_incident: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0"), index=True
+    )
 
     # Client impact
     nombre_clients_touches: Mapped[int | None] = mapped_column(Integer, nullable=True)

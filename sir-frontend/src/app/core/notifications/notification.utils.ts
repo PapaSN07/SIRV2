@@ -6,6 +6,7 @@ const LABELS: Record<string, string> = {
   interruption_validee: 'Interruption validée',
   interruption_renvoyee: 'Interruption renvoyée en correction',
   interruption_alerte_24h: 'Interruption en attente depuis plus de 24 h',
+  interruption_suivi_incident: 'Interruption en suivi incident',
   rapport_pret: 'Rapport disponible',
   napt_soumis: 'NAPT soumis',
 };
