@@ -153,6 +153,8 @@ def preparer_lignes(
     """Lignes prêtes à enregistrer (une par UR, doublons additionnés) et nombre de lignes rejetées."""
     par_ur: dict[str, dict[str, Any]] = {}
     rejets = 0
+    # Fichier H2MC : pas de date de mise à jour dans le fichier → date de l'import
+    maintenant = datetime.now().replace(microsecond=0)
     for brute in brutes:
         ligne = normaliser(brute)
         if ligne is None:
@@ -169,6 +171,8 @@ def preparer_lignes(
             "agence_id": agences.get(ligne["code_agence"]),
             "source": source,
         }
+        if not isinstance(par_ur[ur].get("date_maj"), datetime):
+            par_ur[ur]["date_maj"] = maintenant
     return list(par_ur.values()), rejets
 
 
