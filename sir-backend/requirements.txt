@@ -22,6 +22,8 @@ ldap3==2.9.1
 # Cache & broker
 redis==5.2.1
 celery==5.4.0
+# kombu épinglé : kombu 5.7 (sorti fin 2026) exige redis-py >= 6.1 et casse Celery avec redis 5.2.1
+kombu==5.4.2
 httpx==0.28.1
 
 # Exports
