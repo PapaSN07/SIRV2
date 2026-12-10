@@ -284,6 +284,11 @@ Quand Claude rencontre une erreur en travaillant sur ce projet :
 **Erreurs** : le contrôle comparait `date_apparition >= '2026-10-01'` (chaîne) ; la session SQL Server en français lit cette chaîne en année-jour-mois (10 janvier). En plus, la lecture de la table `Interruptions` de srv-hfsql est restée sans réponse plus de deux heures le matin (même requête : 3 minutes l'après-midi).
 **Règles** : dans toute requête, passer les dates en paramètres `datetime` / `date` Python, jamais une chaîne littérale ; avant de conclure à une perte de données, recouper avec une deuxième source (table de correspondance `id_maps`, journal) ; extraction HFSQL sans ligne « N lignes lues » au bout de 10 minutes = serveur HFSQL bloqué, relancer (la reprise est relançable, rien n'est écrit avant la fin de l'extraction).
 
+### 10/12/2026 — Celery hors service : kombu 5.7 incompatible avec redis 5.2.1
+**Contexte** : import du fichier H2MC (Indicateurs → Base clients) en « Erreur interne du serveur » ; worker en redémarrage permanent depuis la reconstruction des images du 08/12.
+**Erreur** : `celery==5.4.0` était épinglé mais pas `kombu` ; la reconstruction a installé kombu 5.7, qui exige redis-py ≥ 6.1 (`kombu.exceptions.VersionMismatch`) : plus aucune tâche (SMS / e-mails automatiques, rapports, synchronisation BI_ODS, imports) ne partait et le worker ne démarrait plus.
+**Règles** : toute dépendance transitive critique (kombu, amqp, vine) est épinglée dans `requirements.txt` ; après une reconstruction d'images, contrôler `dcs ps` (worker « Up », pas « Restarting ») ; une erreur d'envoi de tâche est convertie en message clair (`base_clients_service.lancer_import_fichier`).
+
 ---
 
 *Dernière mise à jour : Juin 2026*
