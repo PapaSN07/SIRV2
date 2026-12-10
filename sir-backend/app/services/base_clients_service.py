@@ -302,7 +302,19 @@ def lancer_import_fichier(contenu: bytes, annee: int, mois: int) -> str:
     if not contenu.startswith(b"PK"):
         raise BaseClientsErreur("Fichier Excel .xlsx attendu")
     dossier = Path(settings.rapports_storage_path).parent / "imports"
-    dossier.mkdir(parents=True, exist_ok=True)
     chemin = dossier / f"contrats_{annee}{mois:02d}_{uuid.uuid4().hex}.xlsx"
-    chemin.write_bytes(contenu)
-    return celery_app.send_task("importer_contrats_fichier", args=[str(chemin), annee, mois]).id
+    try:
+        dossier.mkdir(parents=True, exist_ok=True)
+        chemin.write_bytes(contenu)
+    except OSError as exc:
+        logger.exception("Dépôt du fichier H2MC impossible dans %s", dossier)
+        raise BaseClientsErreur(
+            f"Le serveur ne peut pas enregistrer le fichier dans {dossier.resolve()} ({exc.strerror}) : "
+            "droits d'écriture à donner au compte de l'API"
+        ) from exc
+    try:
+        return celery_app.send_task("importer_contrats_fichier", args=[str(chemin), annee, mois]).id
+    except Exception as exc:  # noqa: BLE001 — Redis / worker injoignable
+        logger.exception("Envoi de l'import H2MC au worker impossible")
+        chemin.unlink(missing_ok=True)
+        raise BaseClientsErreur("File d'attente des traitements (Redis) injoignable : réessayez dans un instant") from exc
