@@ -454,7 +454,9 @@ async def postes_carte_reseau(
 ) -> list[Any]:
     """Postes actifs localisés : d'un départ, d'une station, ou tout l'export ArcGIS."""
     query = select(
-        NoeudSig.id, NoeudSig.nom, NoeudSig.nom_feeder, NoeudSig.station, _CATEGORIE.label("categorie"),
+        NoeudSig.id, NoeudSig.nom, NoeudSig.nom_feeder, NoeudSig.station,
+        # Postes ArcGIS : pas de catégorie SIR v1, la famille du poste (H59, Coupure, TE…) en tient lieu
+        func.upper(func.trim(func.coalesce(NoeudSig.categorie, NoeudSig.famille_poste))).label("categorie"),
         NoeudSig.source, NoeudSig.coord_x, NoeudSig.coord_y,
     ).where(NoeudSig.coord_x.isnot(None), NoeudSig.coord_y.isnot(None), _ACTIF)
     if nom_feeder:

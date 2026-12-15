@@ -31,8 +31,31 @@ const ONGLETS: { id: OngletSig; libelle: string; icone: string }[] = [
   { id: 'carte', libelle: 'Localisation', icone: 'map' },
 ];
 
-const COULEUR_SOUTERRAIN = '#1971c2';
-const COULEUR_AERIEN = '#212529';
+// Couleurs de l'export ArcGIS « DAKAR HTA.mxd » (comme la carte autonome carte_dakar_hta.html)
+const COULEUR_SOUTERRAIN = '#a900e6';
+const COULEUR_AERIEN = '#ff0000';
+const COULEUR_POSTE = '#38a800';
+type ModeCouleur = 'depart' | 'type' | 'categorie';
+/** Couleur stable d'un départ (même formule que la carte autonome). */
+function teinteDepart(nom: string): string {
+  let h = 0;
+  for (const ch of nom) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `hsl(${h}, 70%, 42%)`;
+}
+interface ElementCarte {
+  genre: 'noeud' | 'troncon';
+  id: number;
+  depart: string;
+  libelle: string;
+  detail: string;
+  recherche: string;
+  couleurType: string;
+  couleurCategorie: string;
+  couche: L.CircleMarker | L.Polyline;
+  resume: string;
+  km: number;
+}
+const normaliser = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const COULEURS = ['#5b2a9e', '#e6007e', '#f58220', '#1e9e6a', '#2e3192', '#e5484d', '#fdb913', '#7a1fa2'];
 
 /** Administration → SIG : consultation de la topologie importée du SIG (lecture seule). */
@@ -93,6 +116,14 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
   );
   readonly afficherPostes = signal(true);
   readonly afficherTroncons = signal(true);
+  readonly modeCouleur = signal<ModeCouleur>('depart');
+  readonly departChoisi = signal('');
+  readonly carteDeparts = signal<string[]>([]);
+  readonly carteRecherche = signal('');
+  readonly carteResultats = signal<{ index: number; libelle: string; detail: string }[]>([]);
+  readonly carteAffiche = signal<{ postes: number; troncons: number; km: number } | null>(null);
+  private elements: ElementCarte[] = [];
+  private index: string[] = [];
   readonly carteSaisie = signal('');
   @ViewChild('carte') private carteElement?: ElementRef<HTMLDivElement>;
   private carte: L.Map | null = null;
@@ -292,6 +323,8 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
     this.couche = null;
     this.coucheTroncons = null;
     this.rendu = null;
+    this.elements = [];
+    this.index = [];
   }
 
   private initCarte(): void {
@@ -306,10 +339,22 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
       [12.2, -17.6],
       [16.75, -11.3],
     ]);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap',
-    }).addTo(this.carte);
+    const fonds = {
+      'Plan (OpenStreetMap)': L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap',
+      }),
+      'Satellite (Esri)': L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19, attribution: '© Esri' },
+      ),
+    };
+    fonds['Plan (OpenStreetMap)'].addTo(this.carte);
+    L.control.layers(fonds, undefined, { position: 'topright' }).addTo(this.carte);
+    this.carte.on('zoomend', () => {
+      const rayon = this.rayonPoste();
+      for (const e of this.elements) if (e.couche instanceof L.CircleMarker) e.couche.setRadius(rayon);
+    });
     L.control.scale({ imperial: false }).addTo(this.carte);
     this.rendu = L.canvas({ padding: 0.5, tolerance: 6 });
     this.coucheTroncons = L.layerGroup().addTo(this.carte);
@@ -351,60 +396,179 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.carte || !this.couche || !this.coucheTroncons) return;
     this.couche.clearLayers();
     this.coucheTroncons.clearLayers();
+    this.elements = [];
+    this.index = [];
+    this.carteResultats.set([]);
     const reseau = this.carteReseau();
     if (!reseau) return;
     const bornes = L.latLngBounds([]);
+    const departs = new Set<string>();
+    const couleursCategorie = new Map<string, string>();
 
-    // Tronçons : souterrain / aérien, sous les postes
-    const types = new Map<string, number>();
+    // Tronçons sous les postes
     for (const t of reseau.troncons) {
       const aerien = (t.type_conducteur ?? '').toLowerCase().startsWith('a');
-      const cle = aerien ? 'Ligne aérienne' : 'Câble souterrain';
-      types.set(cle, (types.get(cle) ?? 0) + 1);
       const ligne = L.polyline(t.lignes, {
         renderer: this.rendu ?? undefined,
-        color: aerien ? COULEUR_AERIEN : COULEUR_SOUTERRAIN,
         weight: aerien ? 3 : 2.5,
         opacity: 0.9,
       });
-      ligne.bindTooltip(this.echapper(`${t.nom_noeud_amont ?? '?'} → ${t.nom_noeud_aval ?? '?'}`), { sticky: true });
-      ligne.on('click', (e: L.LeafletMouseEvent) => this.ouvrirFiche(e.latlng, 'troncon', t.id, this.resumeTroncon(t)));
+      const resume = this.resumeTroncon(t);
+      const element: ElementCarte = {
+        genre: 'troncon',
+        id: t.id,
+        depart: t.nom_feeder ?? '',
+        libelle: `${t.nom_noeud_amont ?? '?'} → ${t.nom_noeud_aval ?? '?'}`,
+        detail: [aerien ? 'Ligne aérienne' : 'Câble souterrain', t.nom_feeder].filter(Boolean).join(' · '),
+        recherche: normaliser([t.nom_troncon, t.nom_noeud_amont, t.nom_noeud_aval, t.nom_feeder].filter(Boolean).join(' ')),
+        couleurType: aerien ? COULEUR_AERIEN : COULEUR_SOUTERRAIN,
+        couleurCategorie: aerien ? COULEUR_AERIEN : COULEUR_SOUTERRAIN,
+        couche: ligne,
+        resume,
+        km: (t.longueur_m ?? 0) / 1000,
+      };
+      ligne.bindTooltip(this.echapper(element.libelle), { sticky: true });
+      ligne.on('click', (e: L.LeafletMouseEvent) => this.ouvrirFiche(e.latlng, 'troncon', t.id, resume));
       ligne.addTo(this.coucheTroncons);
       bornes.extend(ligne.getBounds());
+      if (element.depart) departs.add(element.depart);
+      this.elements.push(element);
     }
 
-    // Postes par catégorie
-    const couleurs = new Map<string, string>();
-    const comptes = new Map<string, number>();
+    // Postes
     for (const n of reseau.postes) {
       const cat = n.categorie ?? '(sans catégorie)';
-      if (!couleurs.has(cat)) couleurs.set(cat, COULEURS[couleurs.size % COULEURS.length]);
-      comptes.set(cat, (comptes.get(cat) ?? 0) + 1);
+      if (!couleursCategorie.has(cat)) couleursCategorie.set(cat, COULEURS[couleursCategorie.size % COULEURS.length]);
       const point = L.circleMarker([n.latitude, n.longitude], {
         renderer: this.rendu ?? undefined,
-        radius: 5,
+        radius: this.rayonPoste(),
         color: '#ffffff',
         weight: 1,
-        fillColor: couleurs.get(cat),
         fillOpacity: 0.95,
       });
-      point.bindTooltip(this.echapper(n.nom ?? '(sans nom)'), { direction: 'top' });
-      point.on('click', (e: L.LeafletMouseEvent) => this.ouvrirFiche(e.latlng, 'noeud', n.id, this.resumePoste(n, cat)));
+      const resume = this.resumePoste(n, cat);
+      const element: ElementCarte = {
+        genre: 'noeud',
+        id: n.id,
+        depart: n.nom_feeder ?? '',
+        libelle: n.nom ?? '(sans nom)',
+        detail: ['Poste ' + cat, n.nom_feeder].filter(Boolean).join(' · '),
+        recherche: normaliser([n.nom, n.nom_feeder, n.station].filter(Boolean).join(' ')),
+        couleurType: COULEUR_POSTE,
+        couleurCategorie: couleursCategorie.get(cat)!,
+        couche: point,
+        resume,
+        km: 0,
+      };
+      point.bindTooltip(this.echapper(element.libelle), { direction: 'top' });
+      point.on('click', (e: L.LeafletMouseEvent) => this.ouvrirFiche(e.latlng, 'noeud', n.id, resume));
       point.addTo(this.couche);
       // Cadrage sur les tracés quand il y en a : un poste mal géolocalisé ne décentre pas la carte
       if (!reseau.troncons.length) bornes.extend([n.latitude, n.longitude]);
+      if (element.depart) departs.add(element.depart);
+      this.elements.push(element);
     }
-    this.carteLegende.set([
-      ...[...types.entries()].map(([categorie, nombre]) => ({
-        categorie,
-        nombre,
-        couleur: categorie === 'Ligne aérienne' ? COULEUR_AERIEN : COULEUR_SOUTERRAIN,
-        ligne: true,
-      })),
-      ...[...couleurs.entries()].map(([categorie, couleur]) => ({ categorie, couleur, nombre: comptes.get(categorie) ?? 0 })),
-    ]);
+    this.index = this.elements.map((e) => e.recherche);
+    this.carteDeparts.set([...departs].sort((a, b) => a.localeCompare(b, 'fr')));
+    if (this.departChoisi() && !departs.has(this.departChoisi())) this.departChoisi.set('');
+    this.appliquerStyle();
     this.carte.invalidateSize();
-    if (bornes.isValid()) this.carte.fitBounds(bornes.pad(0.05), { maxZoom: 16 });
+    if (!this.departChoisi() && bornes.isValid()) this.carte.fitBounds(bornes.pad(0.05), { maxZoom: 16 });
+  }
+
+  /** Couleurs (départ / type / catégorie) et filtre de départ, sans redessiner. */
+  appliquerStyle(): void {
+    const mode = this.modeCouleur();
+    const choix = this.departChoisi();
+    const rayon = this.rayonPoste();
+    const legende = new Map<string, { couleur: string; nombre: number; ligne?: boolean }>();
+    let postes = 0;
+    let troncons = 0;
+    let km = 0;
+    const bornes = L.latLngBounds([]);
+    for (const e of this.elements) {
+      const visible = !choix || e.depart === choix;
+      const couleur =
+        mode === 'depart' ? (e.depart ? teinteDepart(e.depart) : '#8a8799') : mode === 'type' ? e.couleurType : e.couleurCategorie;
+      if (e.couche instanceof L.CircleMarker) {
+        e.couche.setStyle({ fillColor: couleur, fillOpacity: visible ? 0.95 : 0, opacity: visible ? 1 : 0 });
+        e.couche.setRadius(rayon);
+      } else {
+        e.couche.setStyle({ color: couleur, opacity: visible ? 0.9 : 0 });
+      }
+      e.couche.options.interactive = visible;
+      if (!visible) continue;
+      if (e.genre === 'noeud') {
+        postes++;
+        if (choix) bornes.extend((e.couche as L.CircleMarker).getLatLng());
+      } else {
+        troncons++;
+        km += e.km;
+        if (choix) bornes.extend((e.couche as L.Polyline).getBounds());
+      }
+      if (mode !== 'depart') {
+        const cle = e.genre === 'troncon' ? e.detail.split(' · ')[0] : mode === 'type' ? 'Postes HTA/BT' : e.detail.split(' · ')[0].replace(/^Poste /, '');
+        const l = legende.get(cle) ?? { couleur, nombre: 0, ligne: e.genre === 'troncon' };
+        l.nombre++;
+        legende.set(cle, l);
+      }
+    }
+    this.carteAffiche.set(this.elements.length ? { postes, troncons, km } : null);
+    this.carteLegende.set(
+      mode === 'depart'
+        ? []
+        : [...legende.entries()].map(([categorie, l]) => ({ categorie, couleur: l.couleur, nombre: l.nombre, ligne: l.ligne })),
+    );
+    if (choix && bornes.isValid() && this.carte) this.carte.fitBounds(bornes.pad(0.08), { maxZoom: 17 });
+  }
+
+  changerModeCouleur(mode: ModeCouleur): void {
+    this.modeCouleur.set(mode);
+    this.appliquerStyle();
+  }
+
+  choisirDepart(depart: string): void {
+    this.departChoisi.set(depart);
+    this.appliquerStyle();
+  }
+
+  /** Recherche dans les postes et tronçons affichés (nom, départ, amont / aval). */
+  rechercherElement(texte: string): void {
+    this.carteRecherche.set(texte);
+    const t = normaliser(texte.trim());
+    if (t.length < 2) {
+      this.carteResultats.set([]);
+      return;
+    }
+    const trouves: { index: number; libelle: string; detail: string }[] = [];
+    // Postes d'abord, puis tronçons
+    for (const genre of ['noeud', 'troncon'] as const) {
+      for (let i = 0; i < this.index.length && trouves.length < 30; i++) {
+        if (this.elements[i].genre === genre && this.index[i].includes(t)) {
+          trouves.push({ index: i, libelle: this.elements[i].libelle, detail: this.elements[i].detail });
+        }
+      }
+    }
+    this.carteResultats.set(trouves);
+  }
+
+  allerA(index: number): void {
+    const e = this.elements[index];
+    if (!e || !this.carte) return;
+    if (this.departChoisi() && e.depart !== this.departChoisi()) this.choisirDepart('');
+    const position =
+      e.couche instanceof L.CircleMarker ? e.couche.getLatLng() : (e.couche as L.Polyline).getBounds().getCenter();
+    if (e.couche instanceof L.CircleMarker) this.carte.setView(position, 17);
+    else this.carte.fitBounds((e.couche as L.Polyline).getBounds(), { maxZoom: 17 });
+    this.carteRecherche.set('');
+    this.carteResultats.set([]);
+    this.ouvrirFiche(position, e.genre, e.id, e.resume);
+  }
+
+  /** Postes plus petits en vue d'ensemble, plus gros de près (lisibilité comme la carte autonome). */
+  private rayonPoste(): number {
+    const zoom = this.carte?.getZoom() ?? 12;
+    return zoom <= 11 ? 3 : zoom <= 13 ? 4 : zoom <= 15 ? 5 : 6;
   }
 
   private resumePoste(n: PosteCarteSig, cat: string): string {

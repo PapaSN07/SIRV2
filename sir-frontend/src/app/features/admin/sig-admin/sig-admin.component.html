@@ -401,14 +401,53 @@
             }
           </span>
         </div>
-        @if (carteLegende().length > 0) {
-          <div class="legende">
-            <label class="legende__case"><input type="checkbox" [checked]="afficherTroncons()" (change)="basculerCouche('troncons', $any($event.target).checked)" /> Tronçons</label>
-            <label class="legende__case"><input type="checkbox" [checked]="afficherPostes()" (change)="basculerCouche('postes', $any($event.target).checked)" /> Postes</label>
-            @for (l of carteLegende(); track l.categorie) {
-              <span><span class="pastille" [class.pastille--ligne]="l.ligne" [style.background]="l.couleur"></span>{{ l.categorie }} ({{ l.nombre | number: '1.0-0' }})</span>
-            }
+        @if (carteAffiche(); as a) {
+          <div class="carte-outils">
+            <div class="carte-outils__couches">
+              <label class="legende__case"><input type="checkbox" [checked]="afficherTroncons()" (change)="basculerCouche('troncons', $any($event.target).checked)" /> Tronçons</label>
+              <label class="legende__case"><input type="checkbox" [checked]="afficherPostes()" (change)="basculerCouche('postes', $any($event.target).checked)" /> Postes</label>
+            </div>
+            <label class="carte-outils__champ">
+              <span>Couleurs</span>
+              <select [ngModel]="modeCouleur()" (ngModelChange)="changerModeCouleur($event)" aria-label="Couleurs de la carte">
+                <option value="depart">Une couleur par départ</option>
+                <option value="type">Par type (couleurs ArcGIS)</option>
+                <option value="categorie">Postes par famille</option>
+              </select>
+            </label>
+            <label class="carte-outils__champ">
+              <span>Départ</span>
+              <select [ngModel]="departChoisi()" (ngModelChange)="choisirDepart($event)" aria-label="Afficher un seul départ">
+                <option value="">Tous les départs ({{ carteDeparts().length }})</option>
+                @for (d of carteDeparts(); track d) {
+                  <option [value]="d">{{ d }}</option>
+                }
+              </select>
+            </label>
+            <div class="carte-outils__recherche">
+              <span class="material-symbols-outlined" aria-hidden="true">search</span>
+              <input type="search" placeholder="Poste, départ, tronçon…" aria-label="Rechercher un poste ou un tronçon sur la carte" [ngModel]="carteRecherche()" (ngModelChange)="rechercherElement($event)" />
+              @if (carteRecherche().trim().length >= 2) {
+                <ul class="carte-outils__resultats" role="listbox" aria-label="Résultats">
+                  @for (r of carteResultats(); track r.index) {
+                    <li><button type="button" (click)="allerA(r.index)">{{ r.libelle }}<small>{{ r.detail }}</small></button></li>
+                  } @empty {
+                    <li class="carte-outils__vide">Aucun résultat</li>
+                  }
+                </ul>
+              }
+            </div>
+            <span class="carte-outils__stat">
+              <b>{{ a.postes | number: '1.0-0' }}</b> postes · <b>{{ a.troncons | number: '1.0-0' }}</b> tronçons · <b>{{ a.km | number: '1.0-1' }}</b> km
+            </span>
           </div>
+          @if (carteLegende().length > 0) {
+            <div class="legende">
+              @for (l of carteLegende(); track l.categorie) {
+                <span><span class="pastille" [class.pastille--ligne]="l.ligne" [style.background]="l.couleur"></span>{{ l.categorie }} ({{ l.nombre | number: '1.0-0' }})</span>
+              }
+            </div>
+          }
         }
         <div #carte class="carte" role="application" aria-label="Carte du réseau SIG : postes et tracés des tronçons"></div>
         @if (!carteCible()) {
