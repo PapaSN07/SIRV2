@@ -289,6 +289,11 @@ Quand Claude rencontre une erreur en travaillant sur ce projet :
 **Erreur** : `celery==5.4.0` était épinglé mais pas `kombu` ; la reconstruction a installé kombu 5.7, qui exige redis-py ≥ 6.1 (`kombu.exceptions.VersionMismatch`) : plus aucune tâche (SMS / e-mails automatiques, rapports, synchronisation BI_ODS, imports) ne partait et le worker ne démarrait plus.
 **Règles** : toute dépendance transitive critique (kombu, amqp, vine) est épinglée dans `requirements.txt` ; après une reconstruction d'images, contrôler `dcs ps` (worker « Up », pas « Restarting ») ; une erreur d'envoi de tâche est convertie en message clair (`base_clients_service.lancer_import_fichier`).
 
+### 15/12/2026 — Carte SIG : « Cannot read properties of undefined (reading '_leaflet_pos') »
+**Contexte** : Administration → SIG → Localisation → « Tout Dakar (ArcGIS) » sur le serveur, après être déjà passé par la page SIG.
+**Erreur** : la carte Leaflet était créée dès l'ouverture de la page, onglet masqué, et son `ResizeObserver` n'était jamais arrêté. En quittant la page, `ngOnDestroy` supprimait la carte mais l'observateur continuait d'appeler `invalidateSize()` sur une carte supprimée (`_mapPane` absent) ; une carte supprimée ou détachée de son conteneur faisait ensuite échouer `fitBounds` au dessin.
+**Règles** : une carte Leaflet se crée quand son conteneur est affiché ; le `ResizeObserver` est conservé et `disconnect()` avec `map.remove()` ; avant de dessiner, vérifier que la carte est vivante (même conteneur, `isConnected`, `getPane('mapPane')`) et la recréer sinon (`sig-admin.component.ts` : `carteVivante`, `supprimerCarte`) ; tester un aller-retour de page, pas seulement le premier affichage.
+
 ---
 
 *Dernière mise à jour : Juin 2026*

@@ -99,6 +99,8 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
   private couche: L.LayerGroup | null = null;
   private coucheTroncons: L.LayerGroup | null = null;
   private rendu: L.Canvas | null = null;
+  private observateur: ResizeObserver | null = null;
+  private detruit = false;
   private delai: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
@@ -106,11 +108,14 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit(): void {
-    this.initCarte();
+    // La carte est créée à l'ouverture de l'onglet Localisation (conteneur visible), pas ici :
+    // créée masquée (taille nulle), Leaflet garde un cadrage faux.
+    if (this.onglet() === 'carte') this.initCarte();
   }
 
   ngOnDestroy(): void {
-    this.carte?.remove();
+    this.detruit = true;
+    this.supprimerCarte();
   }
 
   changerOnglet(onglet: OngletSig): void {
@@ -263,8 +268,40 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  /** Carte utilisable : créée, non supprimée et attachée au conteneur affiché. */
+  private carteVivante(): boolean {
+    const carte = this.carte;
+    return (
+      carte !== null &&
+      !!this.carteElement &&
+      carte.getContainer() === this.carteElement.nativeElement &&
+      this.carteElement.nativeElement.isConnected &&
+      !!carte.getPane('mapPane')
+    );
+  }
+
+  private supprimerCarte(): void {
+    this.observateur?.disconnect();
+    this.observateur = null;
+    try {
+      this.carte?.remove();
+    } catch {
+      // carte déjà supprimée
+    }
+    this.carte = null;
+    this.couche = null;
+    this.coucheTroncons = null;
+    this.rendu = null;
+  }
+
   private initCarte(): void {
-    if (this.carte || !this.carteElement) return;
+    if (this.detruit || !this.carteElement) return;
+    if (this.carteVivante()) {
+      this.carte?.invalidateSize();
+      return;
+    }
+    // Carte d'un affichage précédent (retour sur la page, conteneur recréé) : on repart de zéro
+    this.supprimerCarte();
     this.carte = L.map(this.carteElement.nativeElement, { minZoom: 6, maxZoom: 19 }).fitBounds([
       [12.2, -17.6],
       [16.75, -11.3],
@@ -277,7 +314,12 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
     this.rendu = L.canvas({ padding: 0.5, tolerance: 6 });
     this.coucheTroncons = L.layerGroup().addTo(this.carte);
     this.couche = L.layerGroup().addTo(this.carte);
-    new ResizeObserver(() => this.carte?.invalidateSize()).observe(this.carteElement.nativeElement);
+    const conteneur = this.carteElement.nativeElement;
+    this.observateur = new ResizeObserver(() => {
+      // Onglet masqué (taille nulle) ou carte supprimée : rien à recalculer
+      if (conteneur.offsetWidth > 0 && this.carteVivante()) this.carte?.invalidateSize();
+    });
+    this.observateur.observe(conteneur);
     this.dessiner();
   }
 
@@ -300,6 +342,12 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private dessiner(): void {
+    if (!this.carteVivante()) {
+      // Carte absente ou supprimée : initCarte la recrée puis rappelle dessiner()
+      // (seulement sur l'onglet affiché : un conteneur détaché ne donnerait jamais une carte valide)
+      if (this.onglet() === 'carte' && this.carteElement?.nativeElement.isConnected) this.initCarte();
+      return;
+    }
     if (!this.carte || !this.couche || !this.coucheTroncons) return;
     this.couche.clearLayers();
     this.coucheTroncons.clearLayers();
@@ -355,6 +403,7 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
       })),
       ...[...couleurs.entries()].map(([categorie, couleur]) => ({ categorie, couleur, nombre: comptes.get(categorie) ?? 0 })),
     ]);
+    this.carte.invalidateSize();
     if (bornes.isValid()) this.carte.fitBounds(bornes.pad(0.05), { maxZoom: 16 });
   }
 
