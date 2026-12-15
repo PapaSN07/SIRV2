@@ -81,6 +81,24 @@ def _date(valeur: str | None) -> datetime | None:
     return None
 
 
+def point_kml(xyz: str) -> tuple[float, float] | None:
+    """(lon, lat) d'un point KML, y compris à virgule décimale française.
+
+    L'export ArcGIS écrit une partie des coordonnées avec la virgule décimale
+    (« -17,2535,14,7043,0 ») : 4 à 6 morceaux au lieu de 2 ou 3. Sans cette lecture,
+    les postes et 3 025 câbles semblaient sans géométrie.
+    """
+    m = xyz.split(",")
+    try:
+        if len(m) in (2, 3):
+            return float(m[0]), float(m[1])
+        if len(m) in (4, 5, 6):
+            return float(f"{m[0]}.{m[1]}"), float(f"{m[2]}.{m[3]}")
+    except ValueError:
+        return None
+    return None
+
+
 def geometrie_valide(lignes: list[list[tuple[float, float]]]) -> bool:
     return bool(lignes) and all(12 < y < 17 and -18 < x < -11 for pts in lignes for x, y in pts)
 
@@ -168,9 +186,9 @@ def lire_kmz(chemin: Path) -> dict[str, list[tuple[dict[str, str | None], list[l
             for c in p.iter(K + "coordinates"):
                 pts = []
                 for xyz in (c.text or "").split():
-                    morceaux = xyz.split(",")
-                    if len(morceaux) >= 2:
-                        pts.append((float(morceaux[0]), float(morceaux[1])))
+                    point = point_kml(xyz)
+                    if point is not None:
+                        pts.append(point)
                 lignes.append(pts)
             couches[nom].append((attributs_description(p.findtext(K + "description")), lignes))
     return couches

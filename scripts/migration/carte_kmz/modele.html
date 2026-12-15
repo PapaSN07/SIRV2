@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIG Dakar HTA (ArcGIS)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--marine:#262051;--violet:#5B2A9E;--magenta:#E6007E;--fond:#f6f5fa;--trait:#e3e0ee;--texte:#1d1b2e;--doux:#5d5a70}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{font:14px/1.45 Inter,system-ui,sans-serif;color:var(--texte);display:grid;grid-template-columns:340px 1fr;background:var(--fond)}
+#carte{height:100vh}
+aside{height:100vh;overflow:auto;background:#fff;border-right:1px solid var(--trait);display:flex;flex-direction:column}
+header{background:var(--marine);color:#fff;padding:18px 18px 14px}
+h1{font:700 20px/1.15 Poppins,sans-serif;margin:0 0 4px}
+header p{margin:0;font-size:12.5px;opacity:.8}
+section{padding:14px 18px;border-bottom:1px solid var(--trait)}
+h2{font:600 13px Poppins,sans-serif;margin:0 0 10px;color:var(--marine)}
+label.couche{display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer}
+label.couche input{width:18px;height:18px;accent-color:var(--violet)}
+.pastille{width:22px;height:6px;border-radius:3px;flex:none}
+.pastille.rond{width:12px;height:12px;border-radius:50%}
+.nb{margin-left:auto;color:var(--doux);font-variant-numeric:tabular-nums}
+input[type=search],select{width:100%;font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--trait);border-radius:8px;background:#fff}
+input[type=search]:focus,select:focus{outline:2px solid var(--violet);outline-offset:1px}
+.ligne{display:flex;gap:8px;margin-top:8px;align-items:center;font-size:13px}
+#resultats{list-style:none;margin:8px 0 0;padding:0;max-height:240px;overflow:auto}
+#resultats button{width:100%;text-align:left;border:0;background:none;padding:7px 6px;border-radius:6px;font:inherit;cursor:pointer}
+#resultats button:hover,#resultats button:focus-visible{background:var(--fond);outline:none}
+#resultats small{display:block;color:var(--doux)}
+.stat{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:13px}
+.stat b{font-variant-numeric:tabular-nums}
+footer{margin-top:auto;padding:12px 18px;font-size:12px;color:var(--doux)}
+.leaflet-popup-content{margin:10px 12px;font:12.5px/1.35 Inter,sans-serif;max-height:340px;overflow:auto;min-width:260px}
+.pop h3{font:600 14px Poppins,sans-serif;margin:0 0 2px;color:var(--marine)}
+.pop .type{color:var(--magenta);font-weight:600;font-size:11.5px;margin-bottom:6px}
+.pop table{border-collapse:collapse;width:100%}
+.pop td{padding:3px 4px;border-top:1px solid #eee;vertical-align:top}
+.pop td:first-child{color:var(--doux);width:45%}
+#chargement{position:fixed;inset:0;display:grid;place-items:center;background:rgba(246,245,250,.9);font:600 16px Poppins,sans-serif;color:var(--marine);z-index:2000}
+@media(max-width:760px){body{grid-template-columns:1fr;grid-template-rows:auto 60vh}aside{height:auto;max-height:40vh}#carte{height:60vh}}
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>SIG Dakar HTA</h1>
+    <p>Export ArcGIS « DAKAR HTA.mxd » : toutes les couches, tous les attributs. Cliquez un élément pour sa fiche.</p>
+  </header>
+  <section>
+    <h2>Couches</h2>
+    <div id="couches"></div>
+  </section>
+  <section>
+    <h2>Rechercher</h2>
+    <input type="search" id="q" placeholder="Poste, départ, ID de l'actif…" aria-label="Rechercher un poste ou un tronçon">
+    <ul id="resultats"></ul>
+  </section>
+  <section>
+    <h2>Départ</h2>
+    <select id="depart" aria-label="Afficher un seul départ"><option value="">Tous les départs</option></select>
+    <div class="ligne"><input type="checkbox" id="couleurs" checked><label for="couleurs">Une couleur par départ</label></div>
+  </section>
+  <section>
+    <h2>Affiché</h2>
+    <div class="stat" id="stat"></div>
+  </section>
+  <footer>Fond de carte OpenStreetMap / Esri (connexion Internet nécessaire pour le fond ; le réseau s'affiche sans).</footer>
+</aside>
+<div id="carte"></div>
+<div id="chargement">Chargement du réseau…</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script id="donnees" type="application/json">__DONNEES__</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('donnees').textContent);
+const STYLE = {
+  CableSouterrainHTA: {lib: 'Câbles souterrains HTA', couleur: '#a900e6', forme: 'ligne'},
+  ConducteurAerienHTA: {lib: 'Conducteurs aériens HTA', couleur: '#ff0000', forme: 'ligne'},
+  PosteHTABT: {lib: 'Postes HTA/BT', couleur: '#38a800', forme: 'point'},
+};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const carte = L.map('carte', {preferCanvas: true}).setView([14.72, -17.35], 11);
+const fonds = {
+  'Plan (OpenStreetMap)': L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap'}),
+  'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 20, maxNativeZoom: 19, attribution: '© Esri'}),
+};
+fonds['Plan (OpenStreetMap)'].addTo(carte);
+L.control.layers(fonds, null, {position: 'topright'}).addTo(carte);
+L.control.scale({imperial: false}).addTo(carte);
+const rendu = L.canvas({padding: .5, tolerance: 6});
+
+// Départ d'un objet et couleur stable par départ
+const depart = (c, a) => {
+  const k = D[c].cles;
+  for (const nom of ['Nom Du Depart', 'NomDepart_Temp', 'FeederID']) { const i = k.indexOf(nom); if (i >= 0 && a[i]) return a[i]; }
+  return '';
+};
+const teinte = s => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h},70%,42%)`; };
+
+const elements = [];
+const groupes = {};
+const departs = new Set();
+for (const [c, couche] of Object.entries(D)) {
+  const st = STYLE[c] || {lib: c, couleur: '#555', forme: couche.type};
+  const g = L.layerGroup().addTo(carte);
+  groupes[c] = g;
+  for (const [nom, geo, a] of couche.objets) {
+    if (!geo) continue;
+    const dep = depart(c, a);
+    if (dep) departs.add(dep);
+    let couchePt;
+    if (couche.type === 'point') {
+      couchePt = L.circleMarker([geo[1], geo[0]], {renderer: rendu, radius: 4.5, weight: 1, color: '#fff', fillOpacity: .95, fillColor: st.couleur});
+    } else {
+      const lignes = geo.map(l => { const p = []; for (let i = 0; i < l.length; i += 2) p.push([l[i + 1], l[i]]); return p; });
+      couchePt = L.polyline(lignes, {renderer: rendu, weight: c === 'ConducteurAerienHTA' ? 3 : 2.5, color: st.couleur, opacity: .9});
+    }
+    const el = {c, nom, a, dep, layer: couchePt, st};
+    couchePt.on('click', () => ouvrir(el));
+    g.addLayer(couchePt);
+    elements.push(el);
+  }
+}
+
+function fiche(el) {
+  const k = D[el.c].cles;
+  const lignes = Object.entries(el.a).map(([i, v]) => `<tr><td>${esc(k[i])}</td><td>${esc(v)}</td></tr>`).join('');
+  return `<div class="pop"><h3>${esc(el.nom || '(sans nom)')}</h3><div class="type">${esc(el.st.lib)}${el.dep ? ' · ' + esc(el.dep) : ''}</div><table>${lignes}</table></div>`;
+}
+function ouvrir(el) {
+  const ll = el.layer.getLatLng ? el.layer.getLatLng() : el.layer.getBounds().getCenter();
+  L.popup({maxWidth: 380}).setLatLng(ll).setContent(fiche(el)).openOn(carte);
+}
+
+// Couches
+const boiteCouches = document.getElementById('couches');
+boiteCouches.innerHTML = Object.keys(D).map(c => {
+  const st = STYLE[c] || {lib: c, couleur: '#555'};
+  return `<label class="couche"><input type="checkbox" data-c="${esc(c)}" checked><span class="pastille${D[c].type === 'point' ? ' rond' : ''}" style="background:${st.couleur}"></span>${esc(st.lib)}<span class="nb">${D[c].objets.length.toLocaleString('fr-FR')}</span></label>`;
+}).join('');
+boiteCouches.addEventListener('change', e => {
+  const c = e.target.dataset.c; if (!c) return;
+  e.target.checked ? groupes[c].addTo(carte) : carte.removeLayer(groupes[c]);
+  appliquer();
+});
+
+// Départs et couleurs
+const selDepart = document.getElementById('depart');
+selDepart.insertAdjacentHTML('beforeend', [...departs].sort((x, y) => x.localeCompare(y, 'fr')).map(d => `<option>${esc(d)}</option>`).join(''));
+const caseCouleurs = document.getElementById('couleurs');
+function appliquer() {
+  const choix = selDepart.value, parDepart = caseCouleurs.checked;
+  let nb = {}, km = 0, bornes = null;
+  for (const el of elements) {
+    const visible = !choix || el.dep === choix;
+    const couleur = parDepart && el.dep ? teinte(el.dep) : el.st.couleur;
+    if (el.layer.setStyle) {
+      if (el.layer.getLatLng) el.layer.setStyle({fillColor: couleur, fillOpacity: visible ? .95 : 0, opacity: visible ? 1 : 0});
+      else el.layer.setStyle({color: couleur, opacity: visible ? .9 : 0});
+      el.layer.options.interactive = visible;
+    }
+    if (visible && carte.hasLayer(groupes[el.c])) {
+      nb[el.c] = (nb[el.c] || 0) + 1;
+      if (!el.layer.getLatLng) {
+        const pts = el.layer.getLatLngs().flat(); for (let j = 1; j < pts.length; j++) km += pts[j - 1].distanceTo(pts[j]) / 1000;
+      }
+      if (choix) { const b = el.layer.getLatLng ? L.latLngBounds([el.layer.getLatLng()]) : el.layer.getBounds(); bornes = bornes ? bornes.extend(b) : b; }
+    }
+  }
+  document.getElementById('stat').innerHTML = Object.keys(D).map(c => `<span>${esc((STYLE[c] || {lib: c}).lib)}</span><b>${(nb[c] || 0).toLocaleString('fr-FR')}</b>`).join('') + `<span>Longueur des lignes</span><b>${km.toLocaleString('fr-FR', {maximumFractionDigits: 1})} km</b>`;
+  if (choix && bornes) carte.fitBounds(bornes, {padding: [30, 30]});
+}
+selDepart.addEventListener('change', appliquer);
+caseCouleurs.addEventListener('change', appliquer);
+
+// Recherche dans tous les attributs
+const q = document.getElementById('q'), res = document.getElementById('resultats');
+const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const index = elements.map(el => norm([el.nom, el.dep, ...Object.values(el.a)].join(' ')));
+const detail = el => {
+  const k = D[el.c].cles, v = n => { const i = k.indexOf(n); return i >= 0 ? el.a[i] : ''; };
+  const o = v('Origine') || v('Amont'), d = v('Destination') || v('Aval');
+  return o || d ? ' · ' + esc(o || '?') + ' → ' + esc(d || '?') : (v("ID De L'actif") ? ' · ' + esc(v("ID De L'actif")) : '');
+};
+q.addEventListener('input', () => {
+  const t = norm(q.value.trim());
+  if (t.length < 2) { res.innerHTML = ''; return; }
+  const trouves = [];
+  for (let i = 0; i < elements.length && trouves.length < 40; i++) if (index[i].includes(t)) trouves.push(i);
+  res.innerHTML = trouves.length ? trouves.map(i => `<li><button data-i="${i}">${esc(elements[i].nom || '(sans nom)')}<small>${esc(elements[i].st.lib)}${elements[i].dep ? ' · ' + esc(elements[i].dep) : ''}${detail(elements[i])}</small></button></li>`).join('') : '<li style="padding:6px;color:var(--doux)">Aucun résultat</li>';
+});
+res.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const el = elements[+b.dataset.i];
+  if (el.layer.getLatLng) carte.setView(el.layer.getLatLng(), 17); else carte.fitBounds(el.layer.getBounds(), {maxZoom: 17});
+  ouvrir(el);
+});
+
+appliquer();
+const tout = L.featureGroup(Object.values(groupes).flatMap(g => g.getLayers()));
+carte.fitBounds(tout.getBounds(), {padding: [20, 20]});
+document.getElementById('chargement').remove();
+}
+</script>
+</body>
+</html>

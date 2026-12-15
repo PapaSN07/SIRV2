@@ -83,3 +83,12 @@ def test_excel_apporte_l_unite_d_exploitation(tmp_path: Path) -> None:
     ]).to_excel(chemin, index=False)
     assert enrichir_par_excel([n], chemin) == (1, 1)
     assert n["delegation"] == "UED RUFISQUE"
+
+
+def test_point_kml_virgule_decimale() -> None:
+    from scripts.migration.import_sig_arcgis import point_kml
+
+    assert point_kml("-17.316,14.732,0") == (-17.316, 14.732)
+    assert point_kml("-17,25359264112135,14,70439102304305,0") == (-17.25359264112135, 14.70439102304305)
+    assert point_kml("-17,25,14,70,0") == (-17.25, 14.70)
+    assert point_kml("x,y") is None
