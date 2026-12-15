@@ -1,4 +1,4 @@
-"""Purge quotidienne des brouillons de saisie (décision SENELEC du 03/12/2026 : brouillons de la journée)."""
+"""Purge horaire des brouillons de saisie créés il y a plus de 48 heures (demande SENELEC du 15/12/2026)."""
 
 from __future__ import annotations
 
@@ -21,5 +21,5 @@ async def _purger() -> int:
 @celery_app.task(name="purger_brouillons_interruption")
 def purger_brouillons_interruption_task() -> int:
     nombre = asyncio.run(_purger())
-    logger.info("Brouillons de saisie des jours passés supprimés : %s", nombre)
+    logger.info("Brouillons de saisie de plus de 48 h supprimés : %s", nombre)
     return nombre

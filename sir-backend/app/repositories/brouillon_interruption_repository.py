@@ -17,7 +17,7 @@ _AUTEUR = selectinload(BrouillonInterruption.created_by).options(
 )
 
 
-async def lister_du_jour(
+async def lister_recents(
     db: AsyncSession,
     *,
     depuis: datetime,
@@ -25,7 +25,7 @@ async def lister_du_jour(
     utilisateur_id: int,
     type_direction: str = "distribution",
 ) -> list[BrouillonInterruption]:
-    """Brouillons du jour visibles : ceux du périmètre (région / service) et ceux de l'utilisateur."""
+    """Brouillons non expirés (48 h) visibles : ceux du périmètre (région / service) et ceux de l'utilisateur."""
     query = (
         select(BrouillonInterruption)
         .options(
@@ -71,6 +71,6 @@ async def supprimer(db: AsyncSession, brouillon: BrouillonInterruption) -> None:
 
 
 async def purger_avant(db: AsyncSession, avant: datetime) -> int:
-    """Supprime les brouillons créés avant ``avant`` (journées passées) ; renvoie le nombre supprimé."""
+    """Supprime les brouillons créés avant ``avant`` (plus de 48 h) ; renvoie le nombre supprimé."""
     result = await db.execute(delete(BrouillonInterruption).where(BrouillonInterruption.created_at < avant))
     return int(result.rowcount or 0)

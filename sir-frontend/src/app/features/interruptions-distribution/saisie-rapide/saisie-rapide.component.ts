@@ -59,7 +59,7 @@ function versPosteSaisi(p: Poste): PosteSaisi {
  * Saisie rapide d'une interruption (demande SENELEC du 03/12/2026) : tout dans une seule fenêtre —
  * départ et feeder, postes impactés (jusqu'au poste, tronçons, schéma unifilaire), nature, date et
  * heure du moment. La classification (cause, siège, signalisation) peut attendre la clôture.
- * « Brouillon » range la saisie dans l'onglet Brouillons de la liste pour la journée.
+ * « Brouillon » range la saisie dans l'onglet Brouillons de la liste pendant 48 heures.
  */
 @Component({
   selector: 'sir-saisie-rapide',

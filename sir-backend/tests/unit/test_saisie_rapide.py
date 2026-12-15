@@ -1,4 +1,4 @@
-"""Saisie rapide (décision SENELEC du 03/12/2026) : brouillons du jour, suivi incident, clôture."""
+"""Saisie rapide (décision SENELEC du 03/12/2026) : brouillons gardés 48 h, suivi incident, clôture."""
 
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -95,10 +95,19 @@ async def test_brouillon_partage_dans_la_region_et_purge(db: AsyncSession) -> No
     modifie = await brouillons.modifier(db, cree.id, _requete(postes=3), BCC_DAKAR_2)
     assert modifie.nombre_postes == 3
 
-    # Brouillon d'hier : hors liste, introuvable, purgé
+    # Créé hier : encore visible (48 h), rien à purger
     await db.execute(
         text("UPDATE brouillons_interruption SET created_at = :d WHERE id = :i"),
-        {"d": datetime.now() - timedelta(days=1), "i": cree.id},
+        {"d": datetime.now() - timedelta(hours=47), "i": cree.id},
+    )
+    await db.commit()
+    assert [b.id for b in await brouillons.lister(db, BCC_DAKAR)] == [cree.id]
+    assert await brouillons.purger(db) == 0
+
+    # Créé il y a plus de 48 h : hors liste, introuvable, purgé
+    await db.execute(
+        text("UPDATE brouillons_interruption SET created_at = :d WHERE id = :i"),
+        {"d": datetime.now() - timedelta(hours=49), "i": cree.id},
     )
     await db.commit()
     assert await brouillons.lister(db, BCC_DAKAR) == []
@@ -118,8 +127,8 @@ async def test_brouillon_supprime_a_la_soumission(db: AsyncSession) -> None:
     await brouillons.supprimer_apres_soumission(db, cree.id, BCC_DAKAR)
 
 
-def test_debut_du_jour() -> None:
-    assert brouillons.debut_du_jour(datetime(2026, 12, 3, 9, 41, 12)) == datetime(2026, 12, 3)
+def test_limite_conservation_48h() -> None:
+    assert brouillons.limite_conservation(datetime(2026, 12, 3, 9, 41, 12)) == datetime(2026, 12, 1, 9, 41, 12)
 
 
 def test_brouillon_trop_volumineux_refuse() -> None:

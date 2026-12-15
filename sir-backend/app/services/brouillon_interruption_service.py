@@ -2,13 +2,14 @@
 
 Décision SENELEC du 03/12/2026 : un brouillon est rangé sur le serveur, visible dans l'onglet
 « Brouillons » de la liste par le périmètre de son auteur (région BCC / BRC, service du superviseur)
-pendant la journée en cours, puis purgé. Il n'est jamais compté comme interruption.
+pendant 48 heures après sa création (demande SENELEC du 15/12/2026, au lieu de la journée en cours),
+puis purgé. Il n'est jamais compté comme interruption.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import datetime, time
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,9 +26,12 @@ def _erreur(code: int, message: str) -> HTTPException:
     return HTTPException(status_code=code, detail={"status": "error", "data": None, "error": message})
 
 
-def debut_du_jour(maintenant: datetime | None = None) -> datetime:
-    """Minuit du jour en cours (heure du serveur = heure de Dakar, UTC+0)."""
-    return datetime.combine((maintenant or datetime.now()).date(), time.min)
+DUREE_CONSERVATION = timedelta(hours=48)
+
+
+def limite_conservation(maintenant: datetime | None = None) -> datetime:
+    """Brouillons créés avant cet instant expirés (48 h, heure du serveur = heure de Dakar, UTC+0)."""
+    return (maintenant or datetime.now()) - DUREE_CONSERVATION
 
 
 def _to_response(b: BrouillonInterruption) -> BrouillonInterruptionResponse:
@@ -65,8 +69,8 @@ def _scope(user: Utilisateur):
 async def _accessible(db: AsyncSession, brouillon_id: int, user: Utilisateur) -> BrouillonInterruption:
     scope = _scope(user)
     brouillon = await repo.obtenir(db, brouillon_id)
-    if brouillon is None or brouillon.created_at < debut_du_jour():
-        raise _erreur(status.HTTP_404_NOT_FOUND, "Brouillon introuvable (les brouillons ne durent qu'une journée)")
+    if brouillon is None or brouillon.created_at < limite_conservation():
+        raise _erreur(status.HTTP_404_NOT_FOUND, "Brouillon introuvable (les brouillons sont supprimés après 48 heures)")
     if scope is None or brouillon.created_by_id == user.id:
         return brouillon
     if scope.service_id is not None and brouillon.service_id == scope.service_id:
@@ -101,7 +105,7 @@ async def _rattachement(
 
 async def lister(db: AsyncSession, user: Utilisateur) -> list[BrouillonInterruptionResponse]:
     scope = _scope(user)
-    brouillons = await repo.lister_du_jour(db, depuis=debut_du_jour(), scope=scope, utilisateur_id=user.id)
+    brouillons = await repo.lister_recents(db, depuis=limite_conservation(), scope=scope, utilisateur_id=user.id)
     return [_to_response(b) for b in brouillons]
 
 
@@ -113,7 +117,7 @@ async def creer(
     db: AsyncSession, body: BrouillonInterruptionRequest, user: Utilisateur
 ) -> BrouillonInterruptionResponse:
     region_id, service_id = await _rattachement(db, user, body.feeder_id)
-    # Horodatage côté application : même horloge que debut_du_jour() (liste et purge)
+    # Horodatage côté application : même horloge que limite_conservation() (liste et purge)
     maintenant = datetime.now()
     brouillon = await repo.ajouter(
         db,
@@ -172,7 +176,7 @@ async def supprimer_apres_soumission(db: AsyncSession, brouillon_id: int, user: 
 
 
 async def purger(db: AsyncSession, maintenant: datetime | None = None) -> int:
-    """Supprime les brouillons des journées passées."""
-    nombre = await repo.purger_avant(db, debut_du_jour(maintenant))
+    """Supprime les brouillons créés il y a plus de 48 heures."""
+    nombre = await repo.purger_avant(db, limite_conservation(maintenant))
     await db.commit()
     return nombre

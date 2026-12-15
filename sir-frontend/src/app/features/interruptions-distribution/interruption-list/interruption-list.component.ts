@@ -129,7 +129,7 @@ export class InterruptionListComponent implements OnInit {
   readonly ouverture = signal<OuvertureInterruption | null>(null);
   /** Interruptions en suivi incident seulement. */
   readonly suiviIncident = signal(false);
-  /** Onglets : interruptions saisies / brouillons du jour (demande SENELEC du 03/12/2026). */
+  /** Onglets : interruptions saisies / brouillons des 48 dernières heures (demande SENELEC du 03/12/2026). */
   readonly onglet = signal<'interruptions' | 'brouillons'>('interruptions');
   readonly brouillons = signal<BrouillonInterruption[]>([]);
   readonly brouillonsChargement = signal(false);

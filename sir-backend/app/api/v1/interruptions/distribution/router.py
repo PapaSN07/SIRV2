@@ -306,7 +306,7 @@ async def create_interruption_distribution(
 @router.get(
     "/brouillons",
     response_model=ApiResponse[list[BrouillonInterruptionResponse]],
-    summary="Brouillons de saisie du jour (périmètre de l'utilisateur)",
+    summary="Brouillons de saisie des 48 dernières heures (périmètre de l'utilisateur)",
 )
 async def lister_brouillons(
     db: AsyncSession = Depends(get_db),
@@ -319,7 +319,7 @@ async def lister_brouillons(
     "/brouillons",
     response_model=ApiResponse[BrouillonInterruptionResponse],
     status_code=status.HTTP_201_CREATED,
-    summary="Mettre une saisie de côté (brouillon du jour)",
+    summary="Mettre une saisie de côté (brouillon gardé 48 h)",
 )
 async def creer_brouillon(
     body: BrouillonInterruptionRequest,

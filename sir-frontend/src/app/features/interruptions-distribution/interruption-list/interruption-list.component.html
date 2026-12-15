@@ -93,20 +93,20 @@
       </button>
       <button type="button" role="tab" class="sir-tab" [class.sir-tab--active]="onglet() === 'brouillons'" [attr.aria-selected]="onglet() === 'brouillons'" (click)="choisirOnglet('brouillons')">
         <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
-        Brouillons du jour
+        Brouillons (48 h)
         @if (brouillons().length) { <span class="onglets__nombre">{{ brouillons().length }}</span> }
       </button>
     </div>
   }
 
   @if (onglet() === 'brouillons') {
-    <section class="table-panel brouillons" aria-label="Brouillons du jour">
+    <section class="table-panel brouillons" aria-label="Brouillons des 48 dernières heures">
       @if (brouillonsChargement()) {
         <p class="brouillons__vide">Chargement des brouillons…</p>
       } @else if (!brouillons().length) {
         <p class="brouillons__vide">
-          Aucun brouillon aujourd'hui. Le bouton « Brouillon » de la saisie range ici une interruption à finir ;
-          les brouillons sont gardés jusqu'à minuit.
+          Aucun brouillon. Le bouton « Brouillon » de la saisie range ici une interruption à finir ;
+          un brouillon est supprimé 48 heures après sa création.
         </p>
       } @else {
         <div class="table-wrap">
