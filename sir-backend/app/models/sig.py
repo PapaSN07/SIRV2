@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, NVARCHAR, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, NVARCHAR, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import DECIMAL, Float
 
@@ -40,6 +40,8 @@ class NoeudSig(Base):
     statut_validation: Mapped[str | None] = mapped_column(NVARCHAR(30), nullable=True)
     # 0 : nœud SIR v1 remplacé par le nœud ArcGIS du même poste (plus proposé ni compté)
     est_actif: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1", index=True)
+    # Fiche complète de l'export ArcGIS (JSON {attribut: valeur})
+    attributs: Mapped[str | None] = mapped_column(Text().with_variant(NVARCHAR(None), "mssql"), nullable=True)
     date_maj: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), nullable=False, server_default=MSSQL_NOW
@@ -77,6 +79,9 @@ class TronconSig(Base):
     date_maj: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     # Tronçon du dernier chargement SIG de son départ (recalculé à chaque import) : filtre des écrans
     est_dernier: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
+    # Tracé WGS84 (JSON [[[lat, lon], …], …]) et fiche complète de l'export ArcGIS
+    geometrie: Mapped[str | None] = mapped_column(Text().with_variant(NVARCHAR(None), "mssql"), nullable=True)
+    attributs: Mapped[str | None] = mapped_column(Text().with_variant(NVARCHAR(None), "mssql"), nullable=True)
     source: Mapped[str] = mapped_column(NVARCHAR(20), nullable=False, server_default="sir_v1")
     global_id: Mapped[str | None] = mapped_column(NVARCHAR(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

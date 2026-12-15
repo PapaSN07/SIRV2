@@ -17,14 +17,18 @@ from app.repositories import sig_admin_repository as repo
 from app.repositories.pilotage_repository import _lon_lat
 from app.schemas.common import PaginatedResponse
 from app.schemas.sig import (
+    CarteReseauSigResponse,
     CategorieSigResponse,
     Defauts100KmLigne,
     Defauts100KmNature,
     Defauts100KmResponse,
     FeederSigResponse,
+    FicheSigResponse,
     NoeudSigAdminResponse,
+    PosteCarteSig,
     StationSigResponse,
     SyntheseSigResponse,
+    TronconCarteSig,
     TronconSigAdminResponse,
 )
 from app.services.rapport_hebdo_dd_service import _norme
@@ -304,6 +308,91 @@ async def carte(
             )
         )
     return resultat
+
+
+async def carte_reseau(
+    db: AsyncSession,
+    user: Utilisateur,
+    *,
+    nom_feeder: str | None,
+    station: str | None,
+    redis: Redis | None = None,
+) -> CarteReseauSigResponse:
+    """Postes et tracés des tronçons (départ, station, ou tout l'export ArcGIS de Dakar), en cache 6 h."""
+    _ensure_sig_read(user)
+    return await _avec_cache(
+        redis,
+        _cle_cache("carte-reseau", nom_feeder, station),
+        CarteReseauSigResponse,
+        lambda: _carte_reseau(db, nom_feeder, station),
+    )
+
+
+async def _carte_reseau(db: AsyncSession, nom_feeder: str | None, station: str | None) -> CarteReseauSigResponse:
+    postes = []
+    for r in await repo.postes_carte_reseau(db, nom_feeder=nom_feeder, station=station):
+        lon, lat = _lon_lat(r.coord_x, r.coord_y)
+        if lat is None or lon is None:
+            continue
+        postes.append(
+            PosteCarteSig(
+                id=r.id, nom=r.nom, nom_feeder=r.nom_feeder, station=r.station, categorie=r.categorie,
+                source=r.source, latitude=lat, longitude=lon,
+            )
+        )
+    troncons, sans_trace = [], 0
+    for r in await repo.troncons_carte_reseau(db, nom_feeder=nom_feeder, station=station):
+        lignes = _lignes(r.geometrie)
+        if not lignes:
+            sans_trace += 1
+            continue
+        troncons.append(
+            TronconCarteSig(
+                id=r.id, nom_feeder=r.nom_feeder, nom_troncon=r.nom_troncon, nom_noeud_amont=r.nom_noeud_amont,
+                nom_noeud_aval=r.nom_noeud_aval, type_conducteur=r.type_conducteur, section=r.section,
+                tension_kv=float(r.tension_kv) if r.tension_kv is not None else None,
+                longueur_m=float(r.longueur_m) if r.longueur_m is not None else None,
+                lignes=lignes,
+            )
+        )
+    return CarteReseauSigResponse(postes=postes, troncons=troncons, troncons_sans_trace=sans_trace)
+
+
+def _lignes(geometrie: str | None) -> list[list[list[float]]]:
+    """Tracé stocké (JSON [[[lat, lon], …], …]) ; illisible → aucune ligne."""
+    if not geometrie:
+        return []
+    try:
+        valeur = json.loads(geometrie)
+    except ValueError:
+        return []
+    return [
+        [[float(p[0]), float(p[1])] for p in ligne if isinstance(p, list) and len(p) == 2]
+        for ligne in valeur
+        if isinstance(ligne, list) and len(ligne) >= 2
+    ]
+
+
+async def fiche(db: AsyncSession, user: Utilisateur, genre: str, objet_id: int) -> FicheSigResponse:
+    """Tous les attributs de l'export pour un poste (``noeud``) ou un tronçon (``troncon``)."""
+    from fastapi import HTTPException, status
+
+    _ensure_sig_read(user)
+    r = await (repo.fiche_noeud(db, objet_id) if genre == "noeud" else repo.fiche_troncon(db, objet_id))
+    if r is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "data": None, "error": "Élément SIG introuvable"},
+        )
+    try:
+        attributs = json.loads(r.attributs) if r.attributs else {}
+    except ValueError:
+        attributs = {}
+    nom = r.nom if genre == "noeud" else (r.nom_troncon or r.nom_feeder)
+    return FicheSigResponse(
+        genre=genre, id=r.id, nom=nom, source=r.source,
+        attributs={str(k): str(v) for k, v in attributs.items()} if isinstance(attributs, dict) else {},
+    )
 
 
 def _est_permanent(nature: str) -> bool:

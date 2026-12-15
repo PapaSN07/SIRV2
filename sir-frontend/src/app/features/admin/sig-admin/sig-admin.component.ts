@@ -4,12 +4,15 @@ import { FormsModule } from '@angular/forms';
 import * as L from 'leaflet';
 import { SigAdminService } from '../services/sig-admin.service';
 import {
+  CarteReseauSig,
   Defauts100Km,
   FeederSig,
   NoeudSigAdmin,
+  PosteCarteSig,
   SigListeParams,
   StationSig,
   SyntheseSig,
+  TronconCarteSig,
   TronconSigAdmin,
 } from '../../../shared/models/sig.models';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
@@ -28,6 +31,8 @@ const ONGLETS: { id: OngletSig; libelle: string; icone: string }[] = [
   { id: 'carte', libelle: 'Localisation', icone: 'map' },
 ];
 
+const COULEUR_SOUTERRAIN = '#1971c2';
+const COULEUR_AERIEN = '#212529';
 const COULEURS = ['#5b2a9e', '#e6007e', '#f58220', '#1e9e6a', '#2e3192', '#e5484d', '#fdb913', '#7a1fa2'];
 
 /** Administration → SIG : consultation de la topologie importée du SIG (lecture seule). */
@@ -79,14 +84,21 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
   });
   readonly maxNature = computed(() => Math.max(1, ...(this.defauts()?.par_nature ?? []).map((n) => n.defauts)));
 
-  // Carte
-  readonly carteCible = signal<{ nom_feeder?: string; station?: string } | null>(null);
-  readonly carteNoeuds = signal<NoeudSigAdmin[]>([]);
-  readonly carteLegende = signal<{ categorie: string; couleur: string; nombre: number }[]>([]);
+  // Carte : postes et tracés des tronçons (départ, station ou tout l'export ArcGIS de Dakar)
+  readonly carteCible = signal<{ nom_feeder?: string; station?: string; tout?: boolean } | null>(null);
+  readonly carteReseau = signal<CarteReseauSig | null>(null);
+  readonly carteLegende = signal<{ categorie: string; couleur: string; nombre: number; ligne?: boolean }[]>([]);
+  readonly carteKm = computed(() =>
+    Math.round((this.carteReseau()?.troncons ?? []).reduce((s, t) => s + (t.longueur_m ?? 0), 0) / 100) / 10,
+  );
+  readonly afficherPostes = signal(true);
+  readonly afficherTroncons = signal(true);
   readonly carteSaisie = signal('');
   @ViewChild('carte') private carteElement?: ElementRef<HTMLDivElement>;
   private carte: L.Map | null = null;
   private couche: L.LayerGroup | null = null;
+  private coucheTroncons: L.LayerGroup | null = null;
+  private rendu: L.Canvas | null = null;
   private delai: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
@@ -173,6 +185,19 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
     this.chargerCarte(cible);
   }
 
+  /** Tout le réseau de l'export ArcGIS (Dakar) : postes et tracés. */
+  carteToutDakar(): void {
+    this.chargerCarte({ tout: true });
+  }
+
+  basculerCouche(couche: 'postes' | 'troncons', visible: boolean): void {
+    (couche === 'postes' ? this.afficherPostes : this.afficherTroncons).set(visible);
+    const groupe = couche === 'postes' ? this.couche : this.coucheTroncons;
+    if (!this.carte || !groupe) return;
+    if (visible) groupe.addTo(this.carte);
+    else this.carte.removeLayer(groupe);
+  }
+
   rechercherCarte(type: 'feeder' | 'station'): void {
     const valeur = this.carteSaisie().trim();
     if (!valeur) return;
@@ -249,18 +274,21 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
       attribution: '© OpenStreetMap',
     }).addTo(this.carte);
     L.control.scale({ imperial: false }).addTo(this.carte);
+    this.rendu = L.canvas({ padding: 0.5, tolerance: 6 });
+    this.coucheTroncons = L.layerGroup().addTo(this.carte);
     this.couche = L.layerGroup().addTo(this.carte);
     new ResizeObserver(() => this.carte?.invalidateSize()).observe(this.carteElement.nativeElement);
     this.dessiner();
   }
 
-  private chargerCarte(cible: { nom_feeder?: string; station?: string }): void {
+  private chargerCarte(cible: { nom_feeder?: string; station?: string; tout?: boolean }): void {
     this.carteCible.set(cible);
     this.loading.set(true);
     this.error.set(null);
-    this.sig.carte(cible).subscribe({
-      next: (noeuds) => {
-        this.carteNoeuds.set(noeuds);
+    const params = cible.tout ? {} : { nom_feeder: cible.nom_feeder, station: cible.station };
+    this.sig.carteReseau(params).subscribe({
+      next: (reseau) => {
+        this.carteReseau.set(reseau);
         this.loading.set(false);
         this.dessiner();
       },
@@ -272,42 +300,108 @@ export class SigAdminComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private dessiner(): void {
-    if (!this.carte || !this.couche) return;
+    if (!this.carte || !this.couche || !this.coucheTroncons) return;
     this.couche.clearLayers();
-    const noeuds = this.carteNoeuds().filter((n) => n.latitude !== null && n.longitude !== null);
+    this.coucheTroncons.clearLayers();
+    const reseau = this.carteReseau();
+    if (!reseau) return;
+    const bornes = L.latLngBounds([]);
+
+    // Tronçons : souterrain / aérien, sous les postes
+    const types = new Map<string, number>();
+    for (const t of reseau.troncons) {
+      const aerien = (t.type_conducteur ?? '').toLowerCase().startsWith('a');
+      const cle = aerien ? 'Ligne aérienne' : 'Câble souterrain';
+      types.set(cle, (types.get(cle) ?? 0) + 1);
+      const ligne = L.polyline(t.lignes, {
+        renderer: this.rendu ?? undefined,
+        color: aerien ? COULEUR_AERIEN : COULEUR_SOUTERRAIN,
+        weight: aerien ? 3 : 2.5,
+        opacity: 0.9,
+      });
+      ligne.bindTooltip(this.echapper(`${t.nom_noeud_amont ?? '?'} → ${t.nom_noeud_aval ?? '?'}`), { sticky: true });
+      ligne.on('click', (e: L.LeafletMouseEvent) => this.ouvrirFiche(e.latlng, 'troncon', t.id, this.resumeTroncon(t)));
+      ligne.addTo(this.coucheTroncons);
+      bornes.extend(ligne.getBounds());
+    }
+
+    // Postes par catégorie
     const couleurs = new Map<string, string>();
     const comptes = new Map<string, number>();
-    for (const n of noeuds) {
+    for (const n of reseau.postes) {
       const cat = n.categorie ?? '(sans catégorie)';
       if (!couleurs.has(cat)) couleurs.set(cat, COULEURS[couleurs.size % COULEURS.length]);
       comptes.set(cat, (comptes.get(cat) ?? 0) + 1);
-      L.circleMarker([n.latitude!, n.longitude!], {
+      const point = L.circleMarker([n.latitude, n.longitude], {
+        renderer: this.rendu ?? undefined,
         radius: 5,
         color: '#ffffff',
         weight: 1,
         fillColor: couleurs.get(cat),
-        fillOpacity: 0.9,
-      })
-        .bindTooltip(this.echapper(n.nom ?? '(sans nom)'), { direction: 'top' })
-        .bindPopup(
-          [
-            `<strong>${this.echapper(n.nom ?? '(sans nom)')}</strong>`,
-            `Catégorie : ${this.echapper(cat)}`,
-            n.nom_feeder ? `Feeder : ${this.echapper(n.nom_feeder)}` : '',
-            n.station ? `Station : ${this.echapper(n.station)}` : '',
-            `${n.latitude!.toFixed(5)}, ${n.longitude!.toFixed(5)}`,
-          ]
-            .filter(Boolean)
-            .join('<br>'),
-        )
-        .addTo(this.couche);
-    }
-    this.carteLegende.set([...couleurs.entries()].map(([categorie, couleur]) => ({ categorie, couleur, nombre: comptes.get(categorie) ?? 0 })));
-    if (noeuds.length > 0) {
-      this.carte.fitBounds(L.latLngBounds(noeuds.map((n) => [n.latitude!, n.longitude!] as L.LatLngTuple)).pad(0.1), {
-        maxZoom: 16,
+        fillOpacity: 0.95,
       });
+      point.bindTooltip(this.echapper(n.nom ?? '(sans nom)'), { direction: 'top' });
+      point.on('click', (e: L.LeafletMouseEvent) => this.ouvrirFiche(e.latlng, 'noeud', n.id, this.resumePoste(n, cat)));
+      point.addTo(this.couche);
+      // Cadrage sur les tracés quand il y en a : un poste mal géolocalisé ne décentre pas la carte
+      if (!reseau.troncons.length) bornes.extend([n.latitude, n.longitude]);
     }
+    this.carteLegende.set([
+      ...[...types.entries()].map(([categorie, nombre]) => ({
+        categorie,
+        nombre,
+        couleur: categorie === 'Ligne aérienne' ? COULEUR_AERIEN : COULEUR_SOUTERRAIN,
+        ligne: true,
+      })),
+      ...[...couleurs.entries()].map(([categorie, couleur]) => ({ categorie, couleur, nombre: comptes.get(categorie) ?? 0 })),
+    ]);
+    if (bornes.isValid()) this.carte.fitBounds(bornes.pad(0.05), { maxZoom: 16 });
+  }
+
+  private resumePoste(n: PosteCarteSig, cat: string): string {
+    return [
+      `<strong>${this.echapper(n.nom ?? '(sans nom)')}</strong>`,
+      `Catégorie : ${this.echapper(cat)}`,
+      n.nom_feeder ? `Départ : ${this.echapper(n.nom_feeder)}` : '',
+      n.station ? `Poste source : ${this.echapper(n.station)}` : '',
+    ]
+      .filter(Boolean)
+      .join('<br>');
+  }
+
+  private resumeTroncon(t: TronconCarteSig): string {
+    return [
+      `<strong>${this.echapper(t.nom_feeder ?? '(départ inconnu)')}</strong>`,
+      `${this.echapper(t.nom_noeud_amont ?? '?')} → ${this.echapper(t.nom_noeud_aval ?? '?')}`,
+      t.type_conducteur ? this.echapper(t.type_conducteur) + (t.section ? ` · ${this.echapper(t.section)} mm²` : '') : '',
+      t.longueur_m !== null ? `${Math.round(t.longueur_m).toLocaleString('fr-FR')} m` : '',
+    ]
+      .filter(Boolean)
+      .join('<br>');
+  }
+
+  /** Bulle : résumé tout de suite, puis la fiche complète (attributs ArcGIS) chargée à la demande. */
+  private ouvrirFiche(position: L.LatLng, genre: 'noeud' | 'troncon', id: number, resume: string): void {
+    if (!this.carte) return;
+    const div = document.createElement('div');
+    div.className = 'fiche-sig';
+    div.innerHTML = `${resume}<p class="fiche-sig__attente">Chargement de la fiche…</p>`;
+    const bulle = L.popup({ maxWidth: 420, minWidth: 320 }).setLatLng(position).setContent(div).openOn(this.carte);
+    this.sig.fiche(genre, id).subscribe({
+      next: (f) => {
+        const lignes = Object.entries(f.attributs);
+        div.innerHTML =
+          resume +
+          (lignes.length
+            ? `<table>${lignes.map(([k, v]) => `<tr><td>${this.echapper(k)}</td><td>${this.echapper(v)}</td></tr>`).join('')}</table>`
+            : '<p class="fiche-sig__attente">Pas de fiche détaillée (élément repris de SIR v1).</p>');
+        // La bulle s'agrandit : recalcul de sa taille et recadrage de la carte
+        bulle.update();
+      },
+      error: () => {
+        div.querySelector('.fiche-sig__attente')?.remove();
+      },
+    });
   }
 
   private echapper(texte: string): string {

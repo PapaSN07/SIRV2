@@ -390,20 +390,29 @@
           </div>
           <button type="button" class="sir-btn sir-btn--primary sir-btn--sm" (click)="rechercherCarte('feeder')">Feeder</button>
           <button type="button" class="sir-btn sir-btn--outline-primary sir-btn--sm" (click)="rechercherCarte('station')">Station</button>
+          <button type="button" class="sir-btn sir-btn--outline-primary sir-btn--sm" (click)="carteToutDakar()">
+            <span class="material-symbols-outlined" aria-hidden="true">public</span> Tout Dakar (ArcGIS)
+          </button>
           <span class="total">
-            @if (carteCible(); as c) { {{ carteNoeuds().length | number: '1.0-0' }} nœuds localisés — {{ c.nom_feeder ?? c.station }} }
+            @if (carteReseau(); as r) {
+              {{ r.postes.length | number: '1.0-0' }} postes · {{ r.troncons.length | number: '1.0-0' }} tronçons ({{ carteKm() | number: '1.0-1' }} km)
+              @if (r.troncons_sans_trace) { · {{ r.troncons_sans_trace | number: '1.0-0' }} sans tracé }
+              — {{ carteCible()?.tout ? 'Dakar, export ArcGIS' : (carteCible()?.nom_feeder ?? carteCible()?.station) }}
+            }
           </span>
         </div>
         @if (carteLegende().length > 0) {
           <div class="legende">
+            <label class="legende__case"><input type="checkbox" [checked]="afficherTroncons()" (change)="basculerCouche('troncons', $any($event.target).checked)" /> Tronçons</label>
+            <label class="legende__case"><input type="checkbox" [checked]="afficherPostes()" (change)="basculerCouche('postes', $any($event.target).checked)" /> Postes</label>
             @for (l of carteLegende(); track l.categorie) {
-              <span><span class="pastille" [style.background]="l.couleur"></span>{{ l.categorie }} ({{ l.nombre }})</span>
+              <span><span class="pastille" [class.pastille--ligne]="l.ligne" [style.background]="l.couleur"></span>{{ l.categorie }} ({{ l.nombre | number: '1.0-0' }})</span>
             }
           </div>
         }
-        <div #carte class="carte" role="application" aria-label="Carte des nœuds SIG"></div>
+        <div #carte class="carte" role="application" aria-label="Carte du réseau SIG : postes et tracés des tronçons"></div>
         @if (!carteCible()) {
-          <p class="carte-aide">Choisissez un feeder ou une station (ou cliquez sur l'icône carte dans les listes) pour afficher ses nœuds.</p>
+          <p class="carte-aide">Choisissez un feeder ou une station, ou « Tout Dakar (ArcGIS) », pour afficher les postes et les tracés. Cliquez un élément pour sa fiche complète.</p>
         }
       </div>
     </div>

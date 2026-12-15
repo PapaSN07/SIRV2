@@ -154,3 +154,44 @@ export interface Defauts100Km {
   par_feeder: Defauts100KmLigne[];
   defauts_sans_longueur: number;
 }
+
+/** Poste SIG localisé sur la carte du réseau. */
+export interface PosteCarteSig {
+  id: number;
+  nom: string | null;
+  nom_feeder: string | null;
+  station: string | null;
+  categorie: string | null;
+  source: string;
+  latitude: number;
+  longitude: number;
+}
+
+/** Tronçon SIG avec son tracé WGS84 (une liste de [lat, lon] par ligne). */
+export interface TronconCarteSig {
+  id: number;
+  nom_feeder: string | null;
+  nom_troncon: string | null;
+  nom_noeud_amont: string | null;
+  nom_noeud_aval: string | null;
+  type_conducteur: string | null;
+  section: string | null;
+  tension_kv: number | null;
+  longueur_m: number | null;
+  lignes: [number, number][][];
+}
+
+export interface CarteReseauSig {
+  postes: PosteCarteSig[];
+  troncons: TronconCarteSig[];
+  troncons_sans_trace: number;
+}
+
+/** Fiche complète d'un poste ou d'un tronçon : attributs de l'export ArcGIS. */
+export interface FicheSig {
+  genre: 'noeud' | 'troncon';
+  id: number;
+  nom: string | null;
+  source: string | null;
+  attributs: Record<string, string>;
+}

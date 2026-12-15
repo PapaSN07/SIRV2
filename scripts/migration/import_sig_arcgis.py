@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import csv
 import html
+import json
 import math
 import re
 import sys
@@ -130,6 +131,18 @@ def longueur_troncon_m(a: dict[str, str | None], lignes: list[list[tuple[float, 
     return round(champ if champ >= SEUIL_CHAMP_EN_METRES else champ * 1000, 3)
 
 
+def attributs_json(a: dict[str, str | None]) -> str:
+    """Fiche complète de l'export : attributs non vides, en JSON (affichée au clic sur la carte)."""
+    return json.dumps({k: v for k, v in a.items() if v not in (None, "")}, ensure_ascii=False)
+
+
+def geometrie_json(lignes: list[list[tuple[float, float]]]) -> str | None:
+    """Tracé WGS84 [[[lat, lon], …], …], arrondi au 1/10 de mètre ; None si illisible."""
+    if not geometrie_valide(lignes):
+        return None
+    return json.dumps([[[round(y, 6), round(x, 6)] for x, y in pts] for pts in lignes if pts], separators=(",", ":"))
+
+
 def noeud_arcgis(a: dict[str, str | None]) -> dict[str, object] | None:
     if not a.get("GlobalID") or not a.get("Nom Du Poste"):
         return None
@@ -150,6 +163,7 @@ def noeud_arcgis(a: dict[str, str | None]) -> dict[str, object] | None:
         "statut_validation": (a.get("Statut de validation") or "").strip()[:30] or None,
         "est_actif": etat not in ("HORS SERVICE", "ABANDONNE", "DEMANTELE"),
         "date_maj": _date(a.get("last_edited_date")),
+        "attributs": attributs_json(a),
     }
 
 
@@ -170,6 +184,8 @@ def troncon_arcgis(a: dict[str, str | None], lignes: list[list[tuple[float, floa
         "type_conducteur": f"{'Souterrain' if type_ligne == 'souterrain' else 'Aérien'} {nature}".strip()[:100],
         "delegation": (a.get("Zone de responsabilité") or "").strip()[:100] or None,
         "date_maj": _date(a.get("last_edited_date")),
+        "geometrie": geometrie_json(lignes),
+        "attributs": attributs_json(a),
     }
 
 
@@ -269,6 +285,10 @@ def main() -> int:
 
     with get_session() as session:
         migre = session.execute(text("SELECT COL_LENGTH('dbo.noeuds_sig', 'global_id')")).scalar() is not None
+        # Migration 7b8c9d0e1f2a : tracés et fiches complètes (sans elle, import comme avant)
+        traces = session.execute(text("SELECT COL_LENGTH('dbo.troncons_sig', 'geometrie')")).scalar() is not None
+        if not traces:
+            print("(Migration 7b8c9d0e1f2a pas appliquée : tracés et fiches complètes non enregistrés.)")
         if not migre:
             if args.execute:
                 print("La migration 5f6a7b8c9d0e n'est pas appliquée : alembic upgrade head sur le serveur d'abord.")
@@ -333,7 +353,8 @@ def main() -> int:
         nouveaux_t = sum(1 for t in troncons if t["global_id"] not in existants_t)
         print(f"Postes : {nouveaux_n} nouveaux, {len(noeuds) - nouveaux_n} mis à jour, {len(retires)} retirés du SIG ;"
               f" {len(remplaces)} nœuds SIR v1 remplacés (même poste)")
-        print(f"Tronçons : {nouveaux_t} nouveaux, {len(troncons) - nouveaux_t} mis à jour")
+        print(f"Tronçons : {nouveaux_t} nouveaux, {len(troncons) - nouveaux_t} mis à jour ;"
+              f" {sum(1 for t in troncons if t['geometrie'])} avec tracé")
         print(f"Feeders reconnus : {sum(1 for n in noeuds if n['feeder_id'])} postes sur {len(noeuds)} ;"
               f" {len(non_resolus)} noms de départ inconnus de SIRV2")
 
@@ -352,6 +373,8 @@ def main() -> int:
         maintenant = datetime.now()
         colonnes_n = ["nom", "nom_feeder", "feeder_id", "station", "poste_source", "coord_x", "coord_y", "delegation",
                       "region", "puissance", "famille_poste", "cellule", "statut_validation", "est_actif", "date_maj"]
+        if traces:
+            colonnes_n.append("attributs")
         for n in noeuds:
             if n["global_id"] in existants_n:
                 session.execute(text(
@@ -368,6 +391,8 @@ def main() -> int:
 
         colonnes_t = ["nom_feeder", "feeder_id", "nom_troncon", "nom_noeud_amont", "nom_noeud_aval", "tension_kv",
                       "longueur_m", "section", "poste_source", "type_conducteur", "delegation", "date_maj"]
+        if traces:
+            colonnes_t += ["geometrie", "attributs"]
         for t in troncons:
             t["date_chargement"] = maintenant
             if t["global_id"] in existants_t:

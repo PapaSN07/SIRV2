@@ -168,3 +168,49 @@ class Defauts100KmResponse(BaseModel):
     defauts_sans_longueur: int = 0
 
     model_config = {"populate_by_name": True}
+
+
+class PosteCarteSig(BaseModel):
+    """Poste SIG localisé sur la carte du réseau."""
+
+    id: int
+    nom: str | None = None
+    nom_feeder: str | None = None
+    station: str | None = None
+    categorie: str | None = None
+    source: str
+    latitude: float
+    longitude: float
+
+
+class TronconCarteSig(BaseModel):
+    """Tronçon SIG avec son tracé WGS84 : une liste de [lat, lon] par ligne."""
+
+    id: int
+    nom_feeder: str | None = None
+    nom_troncon: str | None = None
+    nom_noeud_amont: str | None = None
+    nom_noeud_aval: str | None = None
+    type_conducteur: str | None = None
+    section: str | None = None
+    tension_kv: float | None = None
+    longueur_m: float | None = None
+    lignes: list[list[list[float]]]
+
+
+class CarteReseauSigResponse(BaseModel):
+    """Réseau SIG d'un départ, d'une station ou de tout l'export ArcGIS (Dakar)."""
+
+    postes: list[PosteCarteSig]
+    troncons: list[TronconCarteSig]
+    troncons_sans_trace: int = 0
+
+
+class FicheSigResponse(BaseModel):
+    """Fiche complète d'un poste ou d'un tronçon : tous les attributs de l'export ArcGIS."""
+
+    genre: str
+    id: int
+    nom: str | None = None
+    source: str | None = None
+    attributs: dict[str, str]

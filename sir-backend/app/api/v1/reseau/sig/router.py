@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +10,9 @@ from app.core.deps import get_current_user
 from app.models.utilisateurs import Utilisateur
 from app.schemas.common import ApiResponse, PaginatedResponse
 from app.schemas.sig import (
+    CarteReseauSigResponse,
     Defauts100KmResponse,
+    FicheSigResponse,
     FeederSigResponse,
     NoeudSigAdminResponse,
     StationSigResponse,
@@ -189,6 +191,37 @@ async def carte_sig(
     return ApiResponse.success(
         await sig_admin_service.carte(db, current_user, nom_feeder=nom_feeder, station=station)
     )
+
+
+@router.get(
+    "/admin/carte-reseau",
+    response_model=ApiResponse[CarteReseauSigResponse],
+    summary="Postes et tracés des tronçons : départ, station, ou tout l'export ArcGIS (Dakar)",
+)
+async def carte_reseau_sig(
+    nom_feeder: str | None = Query(default=None, max_length=255),
+    station: str | None = Query(default=None, max_length=255),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    current_user: Utilisateur = Depends(get_current_user),
+) -> ApiResponse[CarteReseauSigResponse]:
+    return ApiResponse.success(
+        await sig_admin_service.carte_reseau(db, current_user, nom_feeder=nom_feeder, station=station, redis=redis)
+    )
+
+
+@router.get(
+    "/admin/fiche/{genre}/{objet_id}",
+    response_model=ApiResponse[FicheSigResponse],
+    summary="Fiche complète d'un poste ou d'un tronçon SIG (attributs ArcGIS)",
+)
+async def fiche_sig(
+    genre: Literal["noeud", "troncon"],
+    objet_id: int = Path(ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: Utilisateur = Depends(get_current_user),
+) -> ApiResponse[FicheSigResponse]:
+    return ApiResponse.success(await sig_admin_service.fiche(db, current_user, genre, objet_id))
 
 
 @router.get(

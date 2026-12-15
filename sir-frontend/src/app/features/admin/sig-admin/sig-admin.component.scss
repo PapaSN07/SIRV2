@@ -408,3 +408,54 @@
     border-color: $primary;
   }
 }
+
+.legende__case {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 600;
+  color: $on-surface;
+  cursor: pointer;
+
+  input {
+    accent-color: $primary;
+  }
+}
+
+.pastille--ligne {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+// Fiche complète dans la bulle Leaflet (contenu créé hors du gabarit Angular)
+:host ::ng-deep .fiche-sig {
+  max-height: 340px;
+  overflow: auto;
+  font-size: 12.5px;
+  line-height: 1.4;
+
+  table {
+    width: 100%;
+    margin-top: 0.5rem;
+    border-collapse: collapse;
+  }
+
+  td {
+    padding: 3px 4px;
+    border-top: 1px solid #eeecf4;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  td:first-child {
+    width: 45%;
+    color: #5d5a70;
+  }
+
+  &__attente {
+    margin: 0.4rem 0 0;
+    color: #5d5a70;
+    font-style: italic;
+  }
+}

@@ -4,7 +4,9 @@ import { Observable, map } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { ApiResponse, PaginatedResponse } from '../../../shared/models/api.models';
 import {
+  CarteReseauSig,
   Defauts100Km,
+  FicheSig,
   FeederSig,
   NoeudSigAdmin,
   SigListeParams,
@@ -45,6 +47,15 @@ export class SigAdminService {
 
   carte(params: { nom_feeder?: string; station?: string }): Observable<NoeudSigAdmin[]> {
     return this.get<NoeudSigAdmin[]>('carte', params);
+  }
+
+  /** Postes et tracés des tronçons d'un départ, d'une station, ou de tout l'export ArcGIS (sans filtre). */
+  carteReseau(params: { nom_feeder?: string; station?: string }): Observable<CarteReseauSig> {
+    return this.get<CarteReseauSig>('carte-reseau', params);
+  }
+
+  fiche(genre: 'noeud' | 'troncon', id: number): Observable<FicheSig> {
+    return this.get<FicheSig>(`fiche/${genre}/${id}`, {});
   }
 
   private get<T>(chemin: string, params: object): Observable<T> {

@@ -444,3 +444,59 @@ async def feeders_sig_par_nom(db: AsyncSession, noms: list[str]) -> dict[str, Fe
         return {}
     rows = (await db.execute(select(FeederSig).where(FeederSig.nom.in_(sorted(set(noms)))))).scalars().all()
     return {r.nom: r for r in rows if r.nom}
+
+
+# ── Carte du réseau (tracés ArcGIS) ─────────────────────────────────────────────
+
+
+async def postes_carte_reseau(
+    db: AsyncSession, *, nom_feeder: str | None, station: str | None, limite: int = 12000
+) -> list[Any]:
+    """Postes actifs localisés : d'un départ, d'une station, ou tout l'export ArcGIS."""
+    query = select(
+        NoeudSig.id, NoeudSig.nom, NoeudSig.nom_feeder, NoeudSig.station, _CATEGORIE.label("categorie"),
+        NoeudSig.source, NoeudSig.coord_x, NoeudSig.coord_y,
+    ).where(NoeudSig.coord_x.isnot(None), NoeudSig.coord_y.isnot(None), _ACTIF)
+    if nom_feeder:
+        query = query.where(NoeudSig.nom_feeder == nom_feeder)
+    if station:
+        query = query.where(NoeudSig.station == station)
+    if not nom_feeder and not station:
+        query = query.where(NoeudSig.source == "arcgis")
+    return list((await db.execute(query.order_by(NoeudSig.id).limit(limite))).all())
+
+
+async def troncons_carte_reseau(
+    db: AsyncSession, *, nom_feeder: str | None, station: str | None, limite: int = 12000
+) -> list[Any]:
+    """Tronçons du dernier chargement : d'un départ, d'une station (poste source), ou tout l'export ArcGIS."""
+    query = select(
+        TronconSig.id, TronconSig.nom_feeder, TronconSig.nom_troncon, TronconSig.nom_noeud_amont,
+        TronconSig.nom_noeud_aval, TronconSig.type_conducteur, TronconSig.section, TronconSig.tension_kv,
+        TronconSig.longueur_m, TronconSig.geometrie,
+    ).where(_dernier_chargement())
+    if nom_feeder:
+        query = query.where(TronconSig.nom_feeder == nom_feeder)
+    if station:
+        query = query.where(TronconSig.poste_source == station)
+    if not nom_feeder and not station:
+        query = query.where(TronconSig.source == "arcgis")
+    return list((await db.execute(query.order_by(TronconSig.id).limit(limite))).all())
+
+
+async def fiche_noeud(db: AsyncSession, noeud_id: int) -> Any | None:
+    return (
+        await db.execute(
+            select(NoeudSig.id, NoeudSig.nom, NoeudSig.source, NoeudSig.attributs).where(NoeudSig.id == noeud_id)
+        )
+    ).one_or_none()
+
+
+async def fiche_troncon(db: AsyncSession, troncon_id: int) -> Any | None:
+    return (
+        await db.execute(
+            select(
+                TronconSig.id, TronconSig.nom_troncon, TronconSig.nom_feeder, TronconSig.source, TronconSig.attributs
+            ).where(TronconSig.id == troncon_id)
+        )
+    ).one_or_none()
