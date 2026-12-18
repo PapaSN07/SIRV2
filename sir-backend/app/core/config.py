@@ -112,6 +112,19 @@ class Settings(BaseSettings):
     )
     ldap_timeout_seconds: int = Field(default=8, validation_alias="LDAP_TIMEOUT_SECONDS")
 
+    # Annuaire de secours (bascule, 18/12/2026 : dc01.senelec.sn) — utilisé quand l'annuaire principal
+    # ne répond pas ou refuse la connexion. Champs vides = mêmes valeurs que l'annuaire principal.
+    ldap2_enabled: bool = Field(default=False, validation_alias="LDAP2_ENABLED")
+    ldap2_hosts: str = Field(default="dc01.senelec.sn", validation_alias="LDAP2_HOSTS")
+    ldap2_port: int = Field(default=389, validation_alias="LDAP2_PORT")
+    ldap2_use_ssl: bool = Field(default=False, validation_alias="LDAP2_USE_SSL")
+    ldap2_start_tls: bool = Field(default=False, validation_alias="LDAP2_START_TLS")
+    ldap2_ca_cert_file: str = Field(default="", validation_alias="LDAP2_CA_CERT_FILE")
+    ldap2_bind_dn: str = Field(default="", validation_alias="LDAP2_BIND_DN")
+    ldap2_bind_password: str = Field(default="", validation_alias="LDAP2_BIND_PASSWORD")
+    ldap2_base_dn: str = Field(default="", validation_alias="LDAP2_BASE_DN")
+    ldap2_user_search_filter: str = Field(default="", validation_alias="LDAP2_USER_SEARCH_FILTER")
+
     @model_validator(mode="after")
     def _check_secret_key(self) -> "Settings":
         """Refuse de démarrer avec une clé JWT d'exemple ou trop courte.

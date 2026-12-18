@@ -84,7 +84,17 @@ $out = @(
     "LDAP_BIND_PASSWORD=$(Get-EnvValue 'LDAP_BIND_PASSWORD')",
     "LDAP_BASE_DN=$(Get-EnvValue 'LDAP_BASE_DN')",
     "LDAP_USER_SEARCH_FILTER=$(Get-EnvValue 'LDAP_USER_SEARCH_FILTER')",
-    "LDAP_TIMEOUT_SECONDS=$(Get-EnvValue 'LDAP_TIMEOUT_SECONDS')"
+    "LDAP_TIMEOUT_SECONDS=$(Get-EnvValue 'LDAP_TIMEOUT_SECONDS')",
+    "LDAP2_ENABLED=$(Get-EnvValue 'LDAP2_ENABLED')",
+    "LDAP2_HOSTS=$(Get-EnvValue 'LDAP2_HOSTS')",
+    "LDAP2_PORT=$(Get-EnvValue 'LDAP2_PORT')",
+    "LDAP2_USE_SSL=$(Get-EnvValue 'LDAP2_USE_SSL')",
+    "LDAP2_START_TLS=$(Get-EnvValue 'LDAP2_START_TLS')",
+    "LDAP2_CA_CERT_FILE=$(Get-EnvValue 'LDAP2_CA_CERT_FILE')",
+    "LDAP2_BIND_DN=$(Get-EnvValue 'LDAP2_BIND_DN')",
+    "LDAP2_BIND_PASSWORD=$(Get-EnvValue 'LDAP2_BIND_PASSWORD')",
+    "LDAP2_BASE_DN=$(Get-EnvValue 'LDAP2_BASE_DN')",
+    "LDAP2_USER_SEARCH_FILTER=$(Get-EnvValue 'LDAP2_USER_SEARCH_FILTER')"
 )
 
 Set-Content -Path $dst -Value $out -Encoding UTF8
