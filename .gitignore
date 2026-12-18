@@ -58,3 +58,6 @@ docs/Rapport_Journalier_mensuel/
 
 # Fichiers de verrou Office
 ~$*
+
+# Certificats des contrôleurs de domaine (récupérés sur le serveur)
+sir-backend/certs/
