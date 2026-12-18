@@ -20,6 +20,7 @@ from ldap3.utils.conv import escape_filter_chars
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+CHIFFRES_LDAP = "DEFAULT:@SECLEVEL=1"
 _plaintext_warned = False
 
 # Attributs AD utiles pour un diagnostic (jamais de mot de passe).
@@ -158,7 +159,10 @@ def _tls(annuaire: Annuaire | None = None) -> Tls | None:
     if not (use_ssl or start_tls):
         return None
     ca = annuaire.ca_cert_file if annuaire else settings.ldap_ca_cert_file
-    return Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=ca or None)
+    # L'autorité interne SENELEC (2014) est signée en SHA-1 : refusée au niveau de sécurité OpenSSL 2
+    # (« CA signature digest algorithm too weak »). Niveau 1 pour l'annuaire seulement ; certificat
+    # et nom du contrôleur restent vérifiés.
+    return Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=ca or None, ciphers=CHIFFRES_LDAP)
 
 
 def _warn_if_plaintext(annuaire: Annuaire | None = None) -> None:

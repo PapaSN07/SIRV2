@@ -97,6 +97,7 @@ def decrire(der: bytes) -> str:
 
 def verifier(hote: str) -> None:
     contexte = ssl.create_default_context(cafile=str(FICHIER_CA))
+    contexte.set_ciphers("DEFAULT:@SECLEVEL=1")  # autorité SENELEC signée en SHA-1 (comme ldap_service)
     try:
         with socket.create_connection((hote, 636), timeout=DELAI) as brut:
             with contexte.wrap_socket(brut, server_hostname=hote) as tls:
