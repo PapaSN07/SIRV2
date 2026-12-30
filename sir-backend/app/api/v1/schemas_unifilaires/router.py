@@ -1,6 +1,6 @@
 """Schémas unifilaires : visionneuse cliquable et postes entre deux postes."""
 
-from fastapi import APIRouter, Depends, Path, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -9,6 +9,7 @@ from app.models.utilisateurs import Utilisateur
 from app.schemas.common import ApiResponse
 from app.schemas.schema_unifilaire import (
     AssociationPosteRequest,
+    DebutFeederResponse,
     PosteSchemaResponse,
     PostesEntreRequest,
     PostesEntreResponse,
@@ -50,6 +51,20 @@ async def postes_schema(
     _user: Utilisateur = Depends(require_permission("interruptions_distribution", "read")),
 ) -> ApiResponse[list[PosteSchemaResponse]]:
     return ApiResponse.success(await svc.postes(db, schema_id))
+
+
+@router.get(
+    "/{schema_id}/debut-feeder",
+    response_model=ApiResponse[DebutFeederResponse],
+    summary="Premier poste d'un feeder sur le schéma (saisie : schéma ouvert sur le départ)",
+)
+async def debut_feeder(
+    schema_id: int = Path(ge=1),
+    feeder_id: int = Query(ge=1),
+    db: AsyncSession = Depends(get_db),
+    _user: Utilisateur = Depends(require_permission("interruptions_distribution", "read")),
+) -> ApiResponse[DebutFeederResponse]:
+    return ApiResponse.success(await svc.debut_feeder(db, schema_id, feeder_id))
 
 
 @router.get(

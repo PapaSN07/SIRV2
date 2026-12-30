@@ -131,3 +131,9 @@ export interface PosteACreer {
   traite_par: string | null;
   traite_le: string | null;
 }
+
+/** Saisie : premier poste du feeder sur le schéma (null si son départ n'est pas repéré) et ses postes. */
+export interface DebutFeeder {
+  premier: PosteSchema | null;
+  postes_feeder: number[];
+}

@@ -103,8 +103,17 @@ export class SaisieRapideComponent implements OnInit {
     );
   });
   readonly serviceDansListe = computed(() => this.services().some((s) => s.id === this.serviceId()));
+  /** Interruption Régions (service régional, ou saisie BRC) : postes impactés facultatifs. */
+  readonly postesFacultatifs = computed(() => {
+    if (this.auth.isExactRole('BRC')) return true;
+    const service = this.services().find((s) => s.id === this.serviceId());
+    return estRegions(service?.region_libelle);
+  });
+  /** Origine du service proposé : feeder, postes du feeder (feeder sans service) ou choix de l'opérateur. */
+  readonly serviceOrigine = signal<'feeder' | 'postes' | 'choix' | null>(null);
+  // Service envoyé dès qu'il diffère de celui du feeder, y compris quand le feeder n'en a pas (Régions)
   readonly serviceModifie = computed(
-    () => this.serviceId() !== null && this.serviceFeederId() !== null && this.serviceId() !== this.serviceFeederId(),
+    () => this.serviceId() !== null && this.serviceId() !== this.serviceFeederId(),
   );
 
   // Postes impactés
@@ -257,6 +266,7 @@ export class SaisieRapideComponent implements OnInit {
     this.form.controls.sous_feeder_id.setValue(0, { emitEvent: false });
     this.serviceId.set(null);
     this.serviceFeederId.set(null);
+    this.serviceOrigine.set(null);
     if (id < 1) return;
     this.reseau.listFeeders({ page: 1, page_size: 500, poste_source_id: id }).subscribe({
       next: (res) => {
@@ -282,6 +292,7 @@ export class SaisieRapideComponent implements OnInit {
     const restaure = this.aRestaurer;
     this.serviceFeederId.set(feeder?.service_id ?? null);
     this.serviceId.set(restaure?.service_id ?? feeder?.service_id ?? null);
+    this.serviceOrigine.set(restaure?.service_id ? 'choix' : feeder?.service_id ? 'feeder' : null);
     if (feeder?.tension_kv !== null && feeder?.tension_kv !== undefined && !restaure) {
       this.form.controls.tension_kv.setValue(feeder.tension_kv);
     }
@@ -300,6 +311,14 @@ export class SaisieRapideComponent implements OnInit {
       next: (res) => {
         this.postesFeeder.set(res.items.map(versPosteSaisi));
         this.chargementPostes.set(false);
+        // Feeder sans service (fréquent en Régions) : service le plus fréquent de ses postes
+        if (this.serviceId() === null && this.form.controls.feeder_id.value === id) {
+          const service = serviceMajoritaire(res.items);
+          if (service !== null) {
+            this.serviceId.set(service);
+            this.serviceOrigine.set('postes');
+          }
+        }
       },
       error: (e: Error) => {
         this.erreur.set(e.message);
@@ -315,12 +334,23 @@ export class SaisieRapideComponent implements OnInit {
     select.value = String(this.serviceId() ?? '');
     if (id === null || id === this.serviceId()) return;
     const service = this.services().find((s) => s.id === id);
-    if (service) this.serviceEnAttente.set(service);
+    if (!service) return;
+    // Feeder sans service : choix direct ; sinon confirmation (départ partagé)
+    if (this.serviceFeederId() === null) {
+      this.serviceId.set(service.id);
+      this.serviceOrigine.set('choix');
+      select.value = String(service.id);
+    } else {
+      this.serviceEnAttente.set(service);
+    }
   }
 
   confirmerService(): void {
     const s = this.serviceEnAttente();
-    if (s) this.serviceId.set(s.id);
+    if (s) {
+      this.serviceId.set(s.id);
+      this.serviceOrigine.set('choix');
+    }
     this.serviceEnAttente.set(null);
   }
 
@@ -427,7 +457,9 @@ export class SaisieRapideComponent implements OnInit {
       { id: 'sr-poste-source', libelle: 'Départ (poste source)', vide: v.poste_source_id < 1 },
       { id: 'sr-feeder', libelle: 'Feeder', vide: v.feeder_id < 1 },
       { id: 'sr-sous-feeder', libelle: 'Sous-feeder', vide: this.sousFeeders().length > 0 && v.sous_feeder_id < 1 },
-      { id: 'sr-postes', libelle: 'Postes impactés (au moins un)', vide: this.retenus().size === 0 },
+      { id: 'sr-service', libelle: 'Service', vide: v.feeder_id >= 1 && this.serviceId() === null },
+      // Régions : les postes impactés ne sont pas saisis (pratique SIR v1) — facultatifs
+      { id: 'sr-postes', libelle: 'Postes impactés (au moins un)', vide: !this.postesFacultatifs() && this.retenus().size === 0 },
       { id: 'sr-nature', libelle: 'Nature', vide: v.nature_id < 1 },
       { id: 'sr-date', libelle: "Date et heure d'apparition", vide: this.dateApparition() === null },
     ];
@@ -597,4 +629,25 @@ export class SaisieRapideComponent implements OnInit {
       error: () => {},
     });
   }
+}
+
+/** « Régions » (et non Dakar), quelle que soit la casse ou l'accent. */
+function estRegions(libelle: string | null | undefined): boolean {
+  const t = (libelle ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+  return t === 'REGIONS' || t === 'REGION';
+}
+
+/** Service le plus fréquent parmi les postes (null si aucun poste n'en a). */
+function serviceMajoritaire(postes: Poste[]): number | null {
+  const compte = new Map<number, number>();
+  for (const p of postes) if (p.service_id !== null) compte.set(p.service_id, (compte.get(p.service_id) ?? 0) + 1);
+  let meilleur: number | null = null;
+  let max = 0;
+  for (const [id, n] of compte) {
+    if (n > max) {
+      meilleur = id;
+      max = n;
+    }
+  }
+  return meilleur;
 }

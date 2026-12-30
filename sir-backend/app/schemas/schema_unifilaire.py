@@ -40,6 +40,15 @@ class PosteSchemaResponse(BaseModel):
     rapprochement: str | None
 
 
+class DebutFeederResponse(BaseModel):
+    """Saisie : poste où commence le feeder sur le schéma, et ses postes présents sur le schéma."""
+
+    premier: PosteSchemaResponse | None = Field(
+        description="Premier poste du feeder (le plus proche de son départ) ; null si le départ n'est pas repéré"
+    )
+    postes_feeder: list[int] = Field(description="Postes du schéma (id) rapprochés d'un poste du feeder")
+
+
 class PostesEntreRequest(BaseModel):
     debut_id: int = Field(ge=1, description="Poste du schéma où commence la section")
     fin_id: int = Field(ge=1, description="Poste du schéma où finit la section")

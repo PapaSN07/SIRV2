@@ -27,6 +27,9 @@ class Graphe:
     voisins: list[dict[int, float]]
     noeud_des_postes: list[int]  # poste (ordre de schema_unifilaire_postes.rang) → nœud
     postes_du_noeud: dict[int, list[int]] = field(default_factory=dict)
+    # Import v2 (30/12/2026) : postes sources dessinés (nom, x, y) et libellés de départ (texte, cadre)
+    sources: list[tuple[str, float, float]] = field(default_factory=list)
+    departs: list[tuple[str, float, float, float, float]] = field(default_factory=list)
 
     @classmethod
     def depuis_json(cls, donnees: dict) -> Graphe:
@@ -41,7 +44,14 @@ class Graphe:
         for rang, n in enumerate(postes):
             if n >= 0:
                 par_noeud.setdefault(n, []).append(rang)
-        return cls(coords=coords, voisins=voisins, noeud_des_postes=postes, postes_du_noeud=par_noeud)
+        return cls(
+            coords=coords,
+            voisins=voisins,
+            noeud_des_postes=postes,
+            postes_du_noeud=par_noeud,
+            sources=[(str(n), float(x), float(y)) for n, x, y in donnees.get("sources", [])],
+            departs=[(str(t), float(a), float(b), float(c), float(d)) for t, a, b, c, d in donnees.get("departs", [])],
+        )
 
     def chemin(self, depart: int, arrivee: int) -> list[int] | None:
         """Plus court chemin (Dijkstra, longueur des tronçons) entre deux nœuds."""
@@ -167,3 +177,51 @@ def postes_voisins(graphe: Graphe, rang: int, nombre: int = 6, distance_max: flo
                 dist[v] = nd
                 heapq.heappush(tas, (nd, v))
     return trouves[:nombre]
+
+
+def normaliser_nom(texte: str | None) -> str:
+    """Nom comparable : majuscules sans accents ni ponctuation, sans tension (« MEDINA 30 kV » → « MEDINA »)."""
+    import re
+    import unicodedata
+
+    t = unicodedata.normalize("NFD", texte or "")
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn").upper()
+    t = re.sub(r"\b\d+(?:[.,]\d+)?\s*/?\s*\d*\s*KV\b", " ", t)
+    t = re.sub(r"[^A-Z0-9]+", " ", t)
+    return " ".join(t.split())
+
+
+def _correspond(nom: str, candidat: str) -> float:
+    """Score 0-1 de correspondance de deux noms déjà normalisés."""
+    from difflib import SequenceMatcher
+
+    if not nom or not candidat:
+        return 0.0
+    if nom == candidat:
+        return 1.0
+    if f" {nom} " in f" {candidat} " or f" {candidat} " in f" {nom} ":
+        return 0.9
+    return SequenceMatcher(None, nom, candidat).ratio()
+
+
+def point_de_depart(graphe: Graphe, feeder: str | None, poste_source: str | None) -> tuple[float, float] | None:
+    """Point du schéma où commence un feeder : son libellé de départ, sinon son poste source.
+
+    Le libellé de départ (« MEDINA 30 kV ») est écrit le long de la ligne au pied du poste source ;
+    à défaut, le centre du poste source dessiné du même nom. None si le schéma n'a ni l'un ni l'autre
+    (schéma importé avant le 30/12/2026 : réimporter).
+    """
+    nom_feeder = normaliser_nom(feeder)
+    meilleur: tuple[float, tuple[float, float]] | None = None
+    for texte, x0, y0, x1, y1 in graphe.departs:
+        score = _correspond(nom_feeder, normaliser_nom(texte))
+        if score >= 0.85 and (meilleur is None or score > meilleur[0]):
+            meilleur = (score, ((x0 + x1) / 2, (y0 + y1) / 2))
+    if meilleur is not None:
+        return meilleur[1]
+    nom_source = normaliser_nom(poste_source)
+    for nom, x, y in graphe.sources:
+        score = _correspond(nom_source, normaliser_nom(nom))
+        if score >= 0.85 and (meilleur is None or score > meilleur[0]):
+            meilleur = (score, (x, y))
+    return meilleur[1] if meilleur is not None else None

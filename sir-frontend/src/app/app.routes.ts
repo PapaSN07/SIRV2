@@ -1,5 +1,8 @@
 import { transportActifGuard } from './core/config/fonctionnalites';
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
+import { AuthService } from './core/auth/auth.service';
+import { ongletsAdministration } from './shared/ui/admin-nav/admin-nav.component';
 import { authGuard, premiereConnexionGuard, roleGuard } from './core/auth/role.guard';
 
 const DISTRIBUTION_READ_ROLES = ['BCC', 'BRC', 'ADMIN_SCR', 'ADMIN_SAQS', 'SUPERVISEUR'];
@@ -186,16 +189,29 @@ export const routes: Routes = [
       },
       {
         path: 'referentiel',
-        redirectTo: 'admin/referentiel',
+        redirectTo: 'referentiels',
         pathMatch: 'full',
       },
       {
-        path: 'admin',
-        redirectTo: 'admin/referentiel',
-        pathMatch: 'full',
-      },
-      {
+        // Ancienne adresse (Référentiels était un onglet de l'Administration jusqu'au 30/12/2026)
         path: 'admin/referentiel',
+        redirectTo: 'referentiels',
+        pathMatch: 'full',
+      },
+      {
+        // Administration : premier onglet autorisé pour le compte
+        path: 'admin',
+        pathMatch: 'full',
+        children: [],
+        canActivate: [
+          () => {
+            const premier = ongletsAdministration(inject(AuthService))[0];
+            return inject(Router).parseUrl(premier?.route ?? '/');
+          },
+        ],
+      },
+      {
+        path: 'referentiels',
         canActivate: [roleGuard],
         data: { roles: ADMIN_REF_ROLES },
         loadComponent: () =>

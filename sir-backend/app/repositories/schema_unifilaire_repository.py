@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select, update
+from sqlalchemy import select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, load_only
 
@@ -45,6 +45,12 @@ async def obtenir(db: AsyncSession, schema_id: int) -> SchemaUnifilaire | None:
 
 async def graphe(db: AsyncSession, schema_id: int) -> bytes | None:
     return await db.scalar(select(SchemaUnifilaire.graphe).where(SchemaUnifilaire.id == schema_id))
+
+
+async def postes_du_feeder(db: AsyncSession, feeder_id: int) -> list[int]:
+    """Postes SIRV2 actifs d'un feeder (id)."""
+    result = await db.execute(select(Poste.id).where(Poste.feeder_id == feeder_id, Poste.is_active == true()))
+    return [int(i) for i in result.scalars().all()]
 
 
 async def postes(db: AsyncSession, schema_id: int) -> list[SchemaUnifilairePoste]:

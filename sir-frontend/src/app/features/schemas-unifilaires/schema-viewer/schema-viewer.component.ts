@@ -102,6 +102,14 @@ export class SchemaViewerComponent implements AfterViewInit, OnChanges, OnDestro
     this.carte.fitBounds(this.bornes(poste).pad(4), { maxZoom: (this.schema()?.zoom_max ?? 6) + 1 });
   }
 
+  /** Cadre plusieurs postes (ex. les postes d'un feeder). */
+  centrerSurPostes(postes: readonly PosteSchema[]): void {
+    if (!this.carte || !postes.length) return;
+    const bornes = this.bornes(postes[0]);
+    for (const p of postes.slice(1)) bornes.extend(this.bornes(p));
+    this.carte.fitBounds(bornes.pad(0.15), { maxZoom: (this.schema()?.zoom_max ?? 6) + 1 });
+  }
+
   /** Points PDF → coordonnées Leaflet (au zoom maximal, 1 point = 2 pixels). */
   private ll(x: number, y: number): L.LatLng {
     return L.latLng(-y / this.facteur, x / this.facteur);

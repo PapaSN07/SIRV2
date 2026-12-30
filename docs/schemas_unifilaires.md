@@ -25,6 +25,14 @@ python scripts\migration\import_schema_unifilaire.py "D:\Schemas\SCHEMA_RI_DAKAR
 
 ## Lecture du PDF (`scripts/migration/schema_unifilaire/extraction.py`)
 
+- **Départs et postes sources (graphe v2, 30/12/2026)** : le nom de chaque départ, écrit en grand
+  (~16,6 pt) le long de sa ligne au pied du poste source, et le texte « Poste source » (21 pt, avec son
+  nom) sont enregistrés dans le graphe (`departs`, `sources`). À la saisie, le schéma s'ouvre sur le
+  **premier poste du feeder** : celui de ses postes (rapprochés d'un poste SIRV2 du feeder) le plus proche
+  de son libellé de départ, sinon de son poste source ; il est proposé comme début de section
+  (`GET /schemas-unifilaires/{id}/debut-feeder?feeder_id=`). Un schéma importé avant le 30/12/2026 n'a
+  pas ces repères : le schéma cadre alors les postes du feeder — **réimporter** pour profiter du départ.
+
 - **Postes** : petits carrés et cercles du tracé (un symbole posé dans un autre — cellules d'un grand
   poste — n'en fait qu'un). **Organes** (IAT, flèches, triangles) : formes fermées que la ligne traverse.
 - **Libellés** : lignes de texte regroupées (même sens, même taille, alignées, l'une sous l'autre), puis

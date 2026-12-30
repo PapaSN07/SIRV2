@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 from collections import OrderedDict
 
 from fastapi import HTTPException, status
@@ -15,12 +16,13 @@ from app.models.utilisateurs import Utilisateur
 from app.repositories import reseau_distribution_repository as reseau_repo
 from app.repositories import schema_unifilaire_repository as repo
 from app.schemas.schema_unifilaire import (
+    DebutFeederResponse,
     DerivationResponse,
     PosteSchemaResponse,
     PostesEntreResponse,
     SchemaUnifilaireResponse,
 )
-from app.services.schema_unifilaire_graphe import Graphe, postes_entre
+from app.services.schema_unifilaire_graphe import Graphe, point_de_depart, postes_entre
 from app.utils.audit import ACTION_UPDATE, log_audit
 
 # Graphes décodés gardés en mémoire (quelques centaines de Ko chacun) : un schéma ne change qu'à l'import
@@ -109,6 +111,36 @@ async def _graphe(db: AsyncSession, schema: SchemaUnifilaire) -> Graphe:
     while len(_CACHE_GRAPHES) > _CACHE_MAX:
         _CACHE_GRAPHES.popitem(last=False)
     return graphe
+
+
+async def debut_feeder(db: AsyncSession, schema_id: int, feeder_id: int) -> DebutFeederResponse:
+    """Premier poste d'un feeder sur le schéma : celui de ses postes le plus proche de son départ.
+
+    Postes du feeder = postes du schéma rapprochés d'un poste SIRV2 de ce feeder. Départ = libellé
+    du départ écrit au pied du poste source (sinon le poste source dessiné) : voir point_de_depart.
+    """
+    schema = await _schema(db, schema_id)
+    feeder = await reseau_repo.get_feeder(db, feeder_id)
+    if feeder is None:
+        raise _erreur(status.HTTP_404_NOT_FOUND, "Feeder introuvable")
+    ids_feeder = set(await repo.postes_du_feeder(db, feeder_id))
+    liste = [p for p in await repo.postes(db, schema_id) if p.poste_id is not None and p.poste_id in ids_feeder]
+    if not liste:
+        return DebutFeederResponse(premier=None, postes_feeder=[])
+    premier = None
+    try:
+        graphe = await _graphe(db, schema)
+    except HTTPException:
+        graphe = None
+    if graphe is not None:
+        source = await reseau_repo.get_poste_source(db, feeder.poste_source_id) if feeder.poste_source_id else None
+        depart = point_de_depart(graphe, feeder.libelle, source.libelle if source else None)
+        if depart is not None:
+            premier = min(liste, key=lambda p: math.hypot((p.x0 + p.x1) / 2 - depart[0], (p.y0 + p.y1) / 2 - depart[1]))
+    return DebutFeederResponse(
+        premier=_poste_response(premier) if premier is not None else None,
+        postes_feeder=[p.id for p in liste],
+    )
 
 
 async def entre(db: AsyncSession, schema_id: int, debut_id: int, fin_id: int) -> PostesEntreResponse:

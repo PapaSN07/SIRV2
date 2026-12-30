@@ -595,6 +595,9 @@ async def _resoudre_reseau(
 
     service_choisi = service_id if service_id is not None else feeder.service_id
     if service_choisi is None:
+        # Feeder sans service (fréquent en Régions) : service le plus fréquent de ses postes
+        service_choisi = await reseau_repo.service_majoritaire_postes(db, feeder.id)
+    if service_choisi is None:
         raise _erreur_422("Le feeder doit être rattaché à un service, ou choisissez le service")
     if service_choisi != feeder.service_id:
         service = await reseau_repo.get_service(db, service_choisi)
@@ -1762,7 +1765,8 @@ async def cloturer(
     if manquants:
         raise _erreur_422(f"Avant de clôturer, renseignez : {', '.join(manquants)}")
 
-    if duree_minutes > POSTES_OBLIGATOIRES_APRES_MINUTES:
+    # Régions : les postes impactés ne sont pas saisis (pratique SIR v1, 30/12/2026) — pas exigés
+    if duree_minutes > POSTES_OBLIGATOIRES_APRES_MINUTES and not await repo.est_interruption_regions(db, interruption):
         postes_count = await repo.count_postes_for_interruption(db, interruption.id)
         if postes_count < 1:
             raise HTTPException(

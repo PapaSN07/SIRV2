@@ -56,14 +56,20 @@ class SchemaExtrait:
     coords: list[tuple[float, float]]  # coordonnées des nœuds du graphe
     aretes: list[tuple[int, int, float]]
     stats: dict[str, int] = field(default_factory=dict)
+    # Postes sources dessinés (« Poste source / 90/30 kV / BEL AIR ») : nom et centre (30/12/2026)
+    sources: list[tuple[str, float, float]] = field(default_factory=list)
+    # Libellés de départ (grand texte le long du feeder, au pied du poste source) : texte et cadre
+    departs: list[tuple[str, float, float, float, float]] = field(default_factory=list)
 
     def graphe_json(self) -> dict[str, object]:
         """Graphe compact enregistré en base (gzip) et lu par l'API."""
         return {
-            "v": 1,
+            "v": 2,
             "coords": [[round(x, 1), round(y, 1)] for x, y in self.coords],
             "aretes": [[a, b, round(L, 1)] for a, b, L in self.aretes],
             "postes": [p.noeud for p in self.postes],
+            "sources": [[nom, round(x, 1), round(y, 1)] for nom, x, y in self.sources],
+            "departs": [[t, round(a, 1), round(b, 1), round(c, 1), round(d, 1)] for t, a, b, c, d in self.departs],
         }
 
 
@@ -164,6 +170,47 @@ def _sans_imbrication(symboles: list[Symbole]) -> tuple[list[Symbole], _Grille]:
         gardes.append(s)
         grille.ajouter(len(gardes) - 1, s.x0 - 1, s.y0 - 1, s.x1 + 1, s.y1 + 1)
     return gardes, grille
+
+
+_POSTE_SOURCE = re.compile(r"^\s*poste\s+source\s*$", re.I)
+_TENSION = re.compile(r"\d+\s*/\s*\d+\s*kv", re.I)
+
+
+def _lire_sources_et_departs(
+    page,  # noqa: ANN001
+) -> tuple[list[tuple[str, float, float]], list[tuple[str, float, float, float, float]]]:
+    """Postes sources (texte « Poste source », grand corps) et libellés de départ (corps intermédiaire).
+
+    Schéma RI Dakar (octobre 2026) : « Poste source », « 90/30 kV » et le nom en 21 pt au centre du
+    rectangle du poste source ; le nom de chaque départ en ~16,6 pt le long de sa ligne, au pied du
+    poste source ; les noms de poste en ~10,7 pt.
+    """
+    lignes: list[tuple[str, tuple[float, float, float, float], float]] = []
+    for b in page.get_text("dict")["blocks"]:
+        for ligne in b.get("lines", []):
+            txt = " ".join(s["text"].strip() for s in ligne["spans"] if s["text"].strip())
+            if txt:
+                lignes.append((txt, tuple(ligne["bbox"]), max(s["size"] for s in ligne["spans"])))
+    sources: list[tuple[str, float, float]] = []
+    for txt, bb, taille in lignes:
+        if not _POSTE_SOURCE.match(txt):
+            continue
+        cx, cy = (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2
+        groupe = [
+            (t, b2)
+            for t, b2, t2 in lignes
+            if abs(t2 - taille) < 1.0 and math.hypot((b2[0] + b2[2]) / 2 - cx, (b2[1] + b2[3]) / 2 - cy) < 90
+        ]
+        noms = [t for t, _ in groupe if not _POSTE_SOURCE.match(t) and not _TENSION.search(t)]
+        xs = [(b2[0] + b2[2]) / 2 for _, b2 in groupe]
+        ys = [(b2[1] + b2[3]) / 2 for _, b2 in groupe]
+        sources.append((" ".join(noms), sum(xs) / len(xs), sum(ys) / len(ys)))
+    departs = [
+        (txt, *bb)
+        for txt, bb, taille in lignes
+        if 15.5 <= taille <= 17.5 and not _TENSION.search(txt) and len(txt.strip()) > 1
+    ]
+    return sources, departs
 
 
 def _lire_libelles(page) -> list[tuple[str, tuple[float, float, float, float]]]:  # noqa: ANN001
@@ -412,7 +459,10 @@ def extraire(chemin_pdf: str) -> SchemaExtrait:
 
     libelles = _lire_libelles(page)
     nommes = _associer_libelles(postes, libelles, rappels)
+    sources, departs = _lire_sources_et_departs(page)
     return SchemaExtrait(
+        sources=sources,
+        departs=departs,
         largeur=page.rect.width,
         hauteur=page.rect.height,
         postes=postes,
@@ -426,6 +476,8 @@ def extraire(chemin_pdf: str) -> SchemaExtrait:
             "libelles_associes": nommes,
             "noeuds": len(coords),
             "aretes": len(aretes),
+            "postes_sources": len(sources),
+            "departs": len(departs),
         },
     )
 

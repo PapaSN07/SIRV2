@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 
 from app.repositories.geo_scope_repository import service_ids_in_region_subquery
 from app.models.geo import Service
-from app.models.interruptions import PosteInterruption
+from app.models.interruptions import Interruption, PosteInterruption
 from app.models.reseau import Feeder, Poste, PosteSource, SousFeeder, Troncon
 
 ModelT = Type[Any]
@@ -365,14 +365,36 @@ async def get_service(db: AsyncSession, service_id: int) -> Service | None:
     return await db.get(Service, service_id)
 
 
+async def service_majoritaire_postes(db: AsyncSession, feeder_id: int) -> int | None:
+    """Service le plus fréquent parmi les postes actifs d'un feeder (feeder sans service)."""
+    query = (
+        select(Poste.service_id)
+        .where(Poste.feeder_id == feeder_id, Poste.is_active == True, Poste.service_id.is_not(None))  # noqa: E712
+        .group_by(Poste.service_id)
+        .order_by(func.count().desc(), Poste.service_id)
+        .limit(1)
+    )
+    return await db.scalar(query)
+
+
 async def list_services_exploitation(db: AsyncSession, *, region_id: int | None = None) -> list[Service]:
-    """Services qui exploitent au moins un feeder actif (choix du service d'une interruption)."""
+    """Services d'exploitation (choix du service d'une interruption).
+
+    Service d'au moins un feeder actif, d'un poste actif ou d'une interruption de distribution :
+    en Régions, beaucoup de feeders n'ont pas de service, leurs services doivent rester proposés.
+    """
     query = (
         select(Service)
         .options(joinedload(Service.region))
         .where(
             Service.is_active == True,  # noqa: E712
-            Service.id.in_(select(Feeder.service_id).where(Feeder.is_active == True)),  # noqa: E712
+            or_(
+                Service.id.in_(select(Feeder.service_id).where(Feeder.is_active == True)),  # noqa: E712
+                Service.id.in_(select(Poste.service_id).where(Poste.is_active == True)),  # noqa: E712
+                Service.id.in_(
+                    select(Interruption.service_id).where(Interruption.type_direction == "distribution").distinct()
+                ),
+            ),
         )
         .order_by(Service.libelle)
     )

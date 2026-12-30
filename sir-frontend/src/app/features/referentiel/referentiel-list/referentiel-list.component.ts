@@ -12,7 +12,6 @@ import {
   TypeReseau,
 } from '../../../shared/models/referentiel.models';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
-import { AdminNavComponent } from '../../../shared/ui/admin-nav/admin-nav.component';
 import { PaginatorComponent } from '../../../shared/ui/paginator/paginator.component';
 
 interface ReferentielTab {
@@ -44,7 +43,7 @@ interface ReferentielFormState {
 @Component({
   selector: 'sir-referentiel-list',
   standalone: true,
-  imports: [FormsModule, PageHeaderComponent, AdminNavComponent, PaginatorComponent],
+  imports: [FormsModule, PageHeaderComponent, PaginatorComponent],
   templateUrl: './referentiel-list.component.html',
   styleUrl: './referentiel-list.component.scss',
 })

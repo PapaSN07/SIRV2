@@ -9,6 +9,7 @@ import {
   notificationRelativeTime,
 } from '../../../core/notifications/notification.utils';
 import { MeResponse } from '../../models/auth.models';
+import { ongletsAdministration } from '../../ui/admin-nav/admin-nav.component';
 
 interface NavItem {
   label: string;
@@ -75,8 +76,9 @@ export class MainLayoutComponent implements OnDestroy {
       },
       { label: 'Assistant', icon: 'psychology', route: '/assistant', enabled: true },
       { label: 'Rapports', icon: 'assessment', route: '/rapports', enabled: true },
-      { label: 'Administration', icon: 'admin_panel_settings', route: '/admin/referentiel', enabled: true },
-      { label: 'Utilisateurs', icon: 'group', route: '/admin/utilisateurs', enabled: true },
+      // Référentiels : entrée propre ; Utilisateurs : onglet de l'Administration (30/12/2026)
+      { label: 'Référentiels', icon: 'list_alt', route: '/referentiels', enabled: true },
+      { label: 'Administration', icon: 'admin_panel_settings', route: '/admin', enabled: ongletsAdministration(this.auth).length > 0 },
     ];
     if (canNotif) {
       items.splice(5, 0, {
@@ -97,7 +99,7 @@ export class MainLayoutComponent implements OnDestroy {
     return [
       { title: 'Exploitation', items: pick('/', '/interruptions/distribution', '/workflow/validation') },
       { title: 'Analyse', items: pick('/rapports', '/assistant', '/notifications/sms') },
-      { title: 'Administration', items: pick('/admin/referentiel', '/admin/utilisateurs') },
+      { title: 'Administration', items: pick('/referentiels', '/admin') },
     ].filter((section) => section.items.length > 0);
   });
 

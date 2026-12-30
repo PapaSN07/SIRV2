@@ -273,6 +273,16 @@ async def region_du_depart(
     return None
 
 
+async def est_interruption_regions(db: AsyncSession, interruption: Any) -> bool:
+    """Interruption de la région d'exploitation « Régions » (code REGIONS)."""
+    from app.models.geo import Region
+
+    if getattr(interruption, "region_id", None) is None:
+        return False
+    code = await db.scalar(select(Region.code).where(Region.id == interruption.region_id))
+    return code == "REGIONS"
+
+
 async def region_exploitation_existe(db: AsyncSession, region_id: int) -> bool:
     """Régions d'exploitation des interruptions de distribution : Dakar et Régions."""
     from app.models.geo import Region

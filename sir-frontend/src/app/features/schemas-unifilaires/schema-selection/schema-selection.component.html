@@ -91,6 +91,11 @@
             </span>
           </li>
         </ol>
+        @if (departPropose(); as d) {
+          @if (debut()?.id === d.id && !fin()) {
+            <p class="aide">Premier poste du feeder proposé : cliquez le dernier poste impacté (« Recommencer » pour partir d'un autre poste).</p>
+          }
+        }
         @if (debut()) {
           <button type="button" class="sir-btn sir-btn--ghost sir-btn--sm" (click)="reinitialiser()">Recommencer</button>
         }

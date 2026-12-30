@@ -37,6 +37,10 @@ export class SchemaSelectionComponent {
   readonly dejaChoisis = input<readonly number[]>([]);
   /** Poste SIRV2 « jusqu'au poste impacté » : le schéma s'ouvre centré sur lui. */
   readonly posteCible = input<number | null>(null);
+  /** Saisie rapide : feeder choisi — le schéma s'ouvre sur son premier poste, proposé comme début. */
+  readonly feederId = input<number | null>(null);
+  /** Premier poste du feeder proposé automatiquement (message d'aide). */
+  readonly departPropose = signal<PosteSchema | null>(null);
   readonly titre = input<string | null>(null);
   readonly fermer = output<void>();
   /** Postes ajoutés : la fiche se recharge. */
@@ -164,11 +168,44 @@ export class SchemaSelectionComponent {
         this.chargement.set(false);
         const cible = this.posteCible();
         const poste = cible !== null ? postes.find((p) => p.poste_id === cible) : undefined;
-        if (poste) setTimeout(() => this.viewer?.centrerSur(poste));
+        const feeder = this.feederId();
+        if (feeder !== null && this.mode() === 'entre') this.proposerDepart(schema.id, feeder, postes, poste ?? null);
+        else if (poste) setTimeout(() => this.viewer?.centrerSur(poste));
       },
       error: (err: Error) => {
         this.erreur.set(err.message);
         this.chargement.set(false);
+      },
+    });
+  }
+
+  /**
+   * Premier poste du feeder : zoom dessus et proposé comme début de section ; avec un poste
+   * « jusqu'au poste impacté » déjà saisi, les postes entre les deux sont calculés aussitôt.
+   */
+  private proposerDepart(schemaId: number, feederId: number, postes: PosteSchema[], cible: PosteSchema | null): void {
+    this.schemas.debutFeeder(schemaId, feederId).subscribe({
+      next: (r) => {
+        if (this.schema()?.id !== schemaId) return;
+        const premier = r.premier ? (postes.find((p) => p.id === r.premier!.id) ?? r.premier) : null;
+        if (premier) {
+          this.departPropose.set(premier);
+          this.debut.set(premier);
+          setTimeout(() => this.viewer?.centrerSur(premier));
+          if (cible && cible.id !== premier.id) {
+            this.fin.set(cible);
+            this.calculer();
+          }
+          return;
+        }
+        // Départ non repéré : cadrer les postes du feeder (ou le poste visé)
+        const ids = new Set(r.postes_feeder);
+        const duFeeder = postes.filter((p) => ids.has(p.id));
+        if (cible) setTimeout(() => this.viewer?.centrerSur(cible));
+        else if (duFeeder.length) setTimeout(() => this.viewer?.centrerSurPostes(duFeeder));
+      },
+      error: () => {
+        if (cible) setTimeout(() => this.viewer?.centrerSur(cible));
       },
     });
   }
@@ -179,6 +216,7 @@ export class SchemaSelectionComponent {
   }
 
   reinitialiser(): void {
+    this.departPropose.set(null);
     this.debut.set(null);
     this.fin.set(null);
     this.resultat.set(null);

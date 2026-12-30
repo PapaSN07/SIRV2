@@ -814,6 +814,84 @@ async def test_cloturer_cinq_minutes_sans_poste_passe() -> None:
     count_postes.assert_not_awaited()
 
 
+async def test_cloturer_regions_sans_poste_passe() -> None:
+    """Régions : postes impactés non saisis, la clôture ne les exige pas (30/12/2026)."""
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    user = _make_bcc(scope_service_id=1)
+    user.id = 1
+    apparition = datetime(2026, 6, 12, 10, 0, 0)
+    remise = datetime(2026, 6, 12, 12, 0, 0)
+
+    interruption = Interruption()
+    interruption.id = 1
+    interruption.service_id = 1
+    interruption.statut = "en_cours"
+    interruption.created_by_id = 1
+    interruption.date_apparition = apparition
+    # Classification complète (obligatoire à la clôture depuis la saisie rapide)
+    interruption.nature_id = interruption.cause_id = interruption.siege_id = interruption.signalisation_id = 1
+    interruption.numero_interruption = 1
+    interruption.type_direction = "distribution"
+    interruption.is_force_majeure = False
+    interruption.is_fugitive = True
+    interruption.created_at = apparition
+    interruption.updated_at = apparition
+    distribution = InterruptionDistribution()
+    distribution.is_programme = False
+    distribution.has_extension_bt = False
+
+    closed = Interruption()
+    closed.id = 1
+    closed.numero_interruption = 1
+    closed.type_direction = "distribution"
+    closed.statut = "cloture"
+    closed.service_id = 1
+    closed.date_apparition = apparition
+    closed.date_remise = remise
+    closed.duree_minutes = 120
+    closed.is_force_majeure = False
+    closed.is_fugitive = True
+    closed.created_by_id = 1
+    closed.created_at = apparition
+    closed.updated_at = remise
+    closed.interruption_distribution = distribution
+
+    with patch(
+        "app.services.interruption_distribution_service.repo.get_interruption_for_response",
+        new_callable=AsyncMock,
+        return_value=closed,
+    ), patch(
+        "app.services.interruption_distribution_service._get_interruption_accessible",
+        new_callable=AsyncMock,
+        return_value=interruption,
+    ), patch(
+        "app.services.interruption_distribution_service.repo.count_postes_for_interruption",
+        new_callable=AsyncMock,
+        return_value=0,
+    ) as count_postes, patch(
+        "app.services.interruption_distribution_service.repo.est_interruption_regions",
+        new_callable=AsyncMock,
+        return_value=True,
+    ), patch(
+        "app.services.interruption_distribution_service.repo.update_interruption_distribution",
+        new_callable=AsyncMock,
+        return_value=(closed, distribution),
+    ), patch(
+        "app.services.interruption_distribution_service.log_audit",
+        new_callable=AsyncMock,
+    ), patch("app.workers.tasks.indicateurs.calcul_end_task.delay"):
+        from app.schemas.interruption_distribution import InterruptionClotureRequest
+
+        result = await svc.cloturer(
+            db, 1, InterruptionClotureRequest(date_remise=remise), user
+        )
+
+    assert result.statut == "cloture"
+    assert result.duree_minutes == 120
+    count_postes.assert_not_awaited()
+
+
 async def test_cloturer_date_avec_fuseau_ne_plante_pas() -> None:
     from datetime import timezone
 

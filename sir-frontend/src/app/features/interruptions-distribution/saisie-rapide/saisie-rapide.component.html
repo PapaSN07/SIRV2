@@ -51,9 +51,15 @@
         } @else {
           <label class="champ">
             <span class="champ__label">Service</span>
-            <select class="champ__saisie" [disabled]="serviceId() === null" [value]="serviceId() ?? ''" (change)="onServiceSelect($event)">
+            <select
+              id="sr-service"
+              class="champ__saisie"
+              [disabled]="form.controls.feeder_id.value < 1"
+              [value]="serviceId() ?? ''"
+              (change)="onServiceSelect($event)"
+            >
               @if (serviceId() === null) {
-                <option value="">Repris du feeder</option>
+                <option value="">{{ form.controls.feeder_id.value >= 1 ? 'Choisir le service' : 'Repris du feeder' }}</option>
               } @else if (!serviceDansListe()) {
                 <option [value]="serviceId()" selected>{{ serviceLibelle() }}</option>
               }
@@ -64,7 +70,11 @@
           </label>
         }
       </div>
-      @if (sousFeeders().length && serviceId() !== null) {
+      @if (serviceOrigine() === 'postes' && serviceId() !== null) {
+        <p class="aide">Feeder sans service : <strong>{{ serviceLibelle() }}</strong> proposé d'après ses postes (modifiable).</p>
+      } @else if (form.controls.feeder_id.value >= 1 && serviceId() === null) {
+        <p class="aide">Ce feeder n'a pas de service : choisissez-le.</p>
+      } @else if (sousFeeders().length && serviceId() !== null) {
         <p class="aide">Service : <strong>{{ serviceLibelle() }}</strong> (repris du feeder).</p>
       }
       @if (serviceEnAttente(); as s) {
@@ -80,6 +90,9 @@
     <section class="carte carte--postes" aria-labelledby="sr-titre-postes">
       <h2 id="sr-titre-postes" class="carte__titre">
         <span class="carte__num">2</span> Postes impactés
+        @if (postesFacultatifs()) {
+          <span class="facultatif">facultatif en Régions</span>
+        }
         <span class="compteur" id="sr-postes" tabindex="-1">
           {{ nombreRetenus() }} poste{{ nombreRetenus() > 1 ? 's' : '' }} · {{ clientsRetenus() | number }} clients
         </span>
@@ -317,6 +330,7 @@
       [regionId]="regionId()"
       [dejaChoisis]="retenusIds()"
       [posteCible]="s.posteCible"
+      [feederId]="form.controls.feeder_id.value >= 1 ? form.controls.feeder_id.value : null"
       titre="nouvelle interruption"
       (choisis)="surPostesDuSchema($event)"
       (fermer)="schemaOuvert.set(null)"

@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse, PaginatedResponse } from '../../shared/models/api.models';
-import {
+import { DebutFeeder,
   CompteursRapprochement,
   FiltreRapprochement,
   LigneRapprochement,
@@ -37,6 +37,13 @@ export class SchemaUnifilaireService {
     return this.http
       .get(`${this.apiUrl}/${schemaId}/tuiles/${z}/${x}/${y}`, { responseType: 'blob', observe: 'response' })
       .pipe(map((res) => (res.status === 204 || !res.body || res.body.size === 0 ? null : res.body)));
+  }
+
+  /** Premier poste d'un feeder sur le schéma (le plus proche de son départ) et ses postes présents. */
+  debutFeeder(schemaId: number, feederId: number): Observable<DebutFeeder> {
+    return this.http
+      .get<ApiResponse<DebutFeeder>>(`${this.apiUrl}/${schemaId}/debut-feeder`, { params: { feeder_id: feederId } })
+      .pipe(map((r) => this.unwrap(r)));
   }
 
   entre(schemaId: number, debutId: number, finId: number): Observable<PostesEntre> {
